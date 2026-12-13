@@ -13,6 +13,7 @@ from typing import Any
 
 from atomic_io import atomic_open
 from event_candidate_rules import is_site_update_notification
+from flyer_index import DEFAULT_FLYER_INDEX_JSON, ROW_FLYER, ROW_NONE, ROW_PENDING, load_flyer_index, select_flyer_rows
 from manual_event_overrides import apply_manual_event_overrides, load_manual_event_overrides
 
 # 後方互換: 既存の import 元 (tests など) のため core を再エクスポート
@@ -25,6 +26,7 @@ from event_cumulative_core import (  # noqa: F401
     apply_event_aliases,
     apply_organization_canonicalization,
     attach_event_updates,
+    attach_flyer_image_urls,
     bool_to_csv,
     build_event_key,
     build_event_records,
@@ -44,6 +46,7 @@ from event_cumulative_core import (  # noqa: F401
     merge_event_group,
     merge_placeholder_records,
     merge_records_by_event_id,
+    merge_records_by_flyer,
     normalize_handle,
     normalize_venue_group_key,
     parse_bool,
@@ -114,6 +117,7 @@ OUTPUT_FIELDS = [
     "manual_reference_url",
     "manual_publish_status",
     "manual_override_updated_at",
+    "flyer_image_urls",
 ]
 
 
@@ -132,6 +136,11 @@ def parse_args() -> argparse.Namespace:
         "--organization-master-csv",
         default=str(DEFAULT_ORGANIZATION_MASTER_CSV),
         help="劇団マスターCSVのパス (組織名の正規化に使用)",
+    )
+    parser.add_argument(
+        "--flyer-index-json",
+        default=str(DEFAULT_FLYER_INDEX_JSON),
+        help="チラシ索引JSON。チラシ付き投稿だけを公演の根拠にする",
     )
     parser.add_argument("--model", default=os.getenv("AZURE_OPENAI_DEPLOYMENT", DEFAULT_MODEL), help="二次統合で使う Azure OpenAI のデプロイ名")
     return parser.parse_args()
@@ -177,6 +186,8 @@ def main() -> int:
     master_rows = load_organization_master_rows(Path(args.organization_master_csv))
     name_lookup, handle_lookup = build_organization_lookup(master_rows)
     rows = apply_organization_canonicalization(rows, name_lookup, handle_lookup)
+    flyer_index = load_flyer_index(Path(args.flyer_index_json))
+    rows, flyers_by_tweet, flyer_stats = select_flyer_rows(rows, flyer_index)
     records = build_event_records(rows)
     records = secondary_dedupe(records, args.model)
     records = attach_event_updates(records, handle_lookup)
@@ -184,6 +195,8 @@ def main() -> int:
     records = apply_event_aliases(records, alias_pairs)
     records = merge_placeholder_records(records)
     records = merge_records_by_event_id(records)
+    records = merge_records_by_flyer(records, flyers_by_tweet)
+    records = attach_flyer_image_urls(records, flyers_by_tweet)
     write_csv(records, Path(args.base_output_csv))
 
     override_payload = load_manual_event_overrides(Path(args.manual_overrides_json))
@@ -193,6 +206,12 @@ def main() -> int:
     print(f"saved event cumulative base: {args.base_output_csv}")
     print(f"saved event cumulative: {args.output_csv}")
     print(f"rows: {len(effective_records)}")
+    print(
+        "flyer posts:",
+        f"flyer={flyer_stats[ROW_FLYER]}",
+        f"pending={flyer_stats[ROW_PENDING]}",
+        f"no_flyer={flyer_stats[ROW_NONE]}",
+    )
     print(
         "manual overrides:",
         f"applied={override_stats['applied']}",

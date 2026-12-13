@@ -42,6 +42,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--extract-limit", type=int, default=None, help="構造化抽出の件数上限")
     parser.add_argument("--model", default=None, help="Azure OpenAI のデプロイ名を上書きする")
     parser.add_argument("--no-images", action="store_true", help="構造化抽出で添付画像を Azure OpenAI に渡さない")
+    parser.add_argument(
+        "--flyer-classify-limit",
+        type=int,
+        default=None,
+        help="1回の実行でチラシ判定する投稿数の上限（既定 150。0 なら画像ハッシュだけ更新する）",
+    )
     parser.add_argument("--debug-outputs", action="store_true", help="抽出段階の JSONL などデバッグ用中間生成物も保存する")
     parser.add_argument("--post-new-events", action="store_true", help="新規公演を X に投稿する")
     parser.add_argument("--post-dry-run", action="store_true", help="新規公演の投稿文だけを表示し、実際には投稿しない")
@@ -298,6 +304,20 @@ def merge_cumulative_outputs() -> Path:
     return DEFAULT_CUMULATIVE_FILTERED_CSV
 
 
+def update_flyer_index(input_csv: Path, args: argparse.Namespace) -> None:
+    command = [
+        sys.executable,
+        str(ROOT_DIR / "src" / "update_flyer_index.py"),
+        "--input-csv",
+        str(input_csv),
+    ]
+    if args.flyer_classify_limit is not None:
+        command.extend(["--classify-limit", str(args.flyer_classify_limit)])
+    if args.model:
+        command.extend(["--model", args.model])
+    run_command(command)
+
+
 def build_event_cumulative(input_csv: Path) -> Path:
     run_command([
         sys.executable,
@@ -441,6 +461,7 @@ def main() -> int:
             extract_events(extraction_input_csv, args)
             cumulative_filtered_csv = merge_cumulative_outputs()
     build_excluded_tweet_ids()
+    update_flyer_index(cumulative_filtered_csv, args)
     event_cumulative_csv = build_event_cumulative(cumulative_filtered_csv)
     print("master update skipped: 劇団マスターと劇場マスターは既存ファイルを保持します")
     build_schedule(event_cumulative_csv, runtime_paths["schedule_pages_json"])

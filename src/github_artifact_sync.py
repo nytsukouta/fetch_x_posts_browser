@@ -25,6 +25,7 @@ ALLOWED_MEMBERS = frozenset(
         "data/output/event_cumulative.csv",
         "data/output/_state/last_seen_tweet_ids.json",
         "data/output/_state/query_collection_state.json",
+        "data/output/_state/flyer_index.json",
         "data/output/query_collection_metrics.csv",
         "data/output/query_effectiveness_review.csv",
     }

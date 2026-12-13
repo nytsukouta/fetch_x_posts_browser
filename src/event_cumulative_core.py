@@ -9,6 +9,8 @@ import re
 from datetime import date
 from typing import Any
 
+from flyer_index import find_flyer_groups, record_flyers
+
 
 NON_ALNUM_RE = re.compile(r"[^0-9a-zA-Z\u3040-\u30ff\u3400-\u9fff]+")
 TITLE_SIMILARITY_THRESHOLD = 0.6
@@ -720,6 +722,51 @@ def merge_records_by_event_id(records: list[dict[str, Any]]) -> list[dict[str, A
         merged_records.append(merged)
     merged_records.extend(passthrough)
     return merged_records
+
+
+def merge_records_by_flyer(
+    records: list[dict[str, Any]],
+    flyers_by_tweet: dict[str, list[tuple[str, str]]],
+) -> list[dict[str, Any]]:
+    """同じチラシ画像を持つ公演を1件にまとめる。
+
+    表記揺れで別 event_id に分かれた公演も、チラシが一致すれば同一公演とする。
+    投稿済み記録や手動補正との対応を保つため、最初に観測された公演の event_id を残す。
+    """
+    groups = find_flyer_groups(records, flyers_by_tweet)
+    merged_records: list[dict[str, Any]] = []
+    for group in groups:
+        members = [records[index] for index in group]
+        if len(members) == 1:
+            merged_records.append(members[0])
+            continue
+        canonical = min(
+            members,
+            key=lambda record: (
+                str(record.get("first_seen_created_at") or record.get("created_at") or "9999"),
+                str(record.get("event_id") or ""),
+            ),
+        )
+        merged = merge_event_group(
+            members,
+            str(canonical.get("normalized_event_name") or canonical.get("event_name") or ""),
+        )
+        merged["event_id"] = str(canonical.get("event_id") or "").strip()
+        merged["event_key"] = build_event_key(merged)
+        merged_records.append(merged)
+    return merged_records
+
+
+def attach_flyer_image_urls(
+    records: list[dict[str, Any]],
+    flyers_by_tweet: dict[str, list[tuple[str, str]]],
+) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    for record in records:
+        updated = dict(record)
+        updated["flyer_image_urls"] = " | ".join(url for url, _ in record_flyers(record, flyers_by_tweet))
+        result.append(updated)
+    return result
 
 
 def merge_event_group(records: list[dict[str, Any]], canonical_name: str) -> dict[str, Any]:

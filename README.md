@@ -8,12 +8,26 @@
 
 現在は X API 版を優先します。`.env` に `X_BEARER_TOKEN` を設定し、recent search が使える API アクセス権を持つ前提です。
 
-基本フローは次の 4 段階です。
+基本フローは次の 5 段階です。
 
 1. `src/build_priority_queries_from_masters.py` で検索クエリを再生成する
 2. `src/fetch_x_posts.py` で X recent search API から収集する
 3. `src/extract_events_github_models.py` でイベント情報を構造化する
-4. `src/build_event_cumulative.py` と `src/build_schedule_list.py` で統合・公開用データを作る
+4. `src/update_flyer_index.py` で投稿画像のチラシ判定と画像ハッシュを更新する
+5. `src/build_event_cumulative.py` と `src/build_schedule_list.py` で、チラシ付き投稿だけを統合・公開用データにする
+
+### チラシ基準の公演判定
+
+X の本文は表記ゆれが多く、同じ公演が別イベントとして重複しやすいため、公演の根拠と同一性の判定はチラシ画像を基準にします。
+
+- 公演の根拠として使うのは、チラシ画像が付いた投稿だけです（引用元投稿のチラシも含みます）。チラシのない投稿は統合・公開に使いません
+- 画像ごとの判定結果は `data/output/_state/flyer_index.json` に保存し、次回以降は再判定しません。画像 URL ごとに、チラシかどうか（`is_flyer`）、知覚ハッシュ（dHash 256bit）、取得不可（`unavailable`）を記録します
+- AI によるチラシ判定は 1 回の実行につき `--classify-limit`（既定 150 投稿、新しい投稿から順）までです。未判定の画像しかない投稿は、判定が終わるまで非表示になります。導入直後や判定が追いつくまでは、schedule の件数が一時的に減ります
+- `--classify-limit 0` を指定すると、AI を呼ばずに画像ハッシュの計算だけを行います。Azure OpenAI の認証情報がない場合も、判定をスキップしてハッシュ計算だけを行います
+- ハッシュが近いチラシ（距離 28 以下）を共有し、日程が矛盾しないイベントは、最初に観測した `event_id` に統合します。日程が重ならない再演は統合しません
+- `event_cumulative*.csv` の `flyer_image_urls` 列に、統合根拠になったチラシ画像の URL が入ります。ローカル保守画面の「元ツイート・チラシ」欄にサムネイルが表示されます
+- チラシのない投稿だけで構成されていた公演に対する `config/manual_event_overrides.json` の補正は、対象がなくなるため orphan になります
+- 画像ハッシュの計算には Pillow が必要です（`pip install pillow`）
 
 ## API版
 
@@ -153,6 +167,7 @@ GitHub Actions が生成した最新の詳細データを取得し、公演名�
 - 抽出ステップでは `.env` の `GH_MODELS_TOKEN` または `GITHUB_TOKEN` が必要です
 - 実行開始時に `src/build_priority_queries_from_masters.py` を自動実行し、最新のマスターから `config/priority_queries.json` を再生成します
 - 抽出前に収集CSV内の重複 tweet を落とし、`data/output/structured_events_cumulative.csv` に既にある `tweet_url` / `tweet_id` は再抽出しません
+- 累積統合の前に `src/update_flyer_index.py` を実行し、チラシ判定とハッシュを `data/output/_state/flyer_index.json` に追記します。1 回あたりの AI 判定上限は `--flyer-classify-limit`（未指定時は 150 投稿）で変更でき、`0` にすると AI 判定を行いません
 - 同じ `tweet_url` は累積CSVに重複追加せず、新しい投稿だけを追加します
 - 累積データは `data/output/structured_events_cumulative.csv` と `data/output/structured_events_filtered_cumulative.csv` に保存されます
 - イベント単位の統合結果は `data/output/event_cumulative.csv` に保存されます
@@ -191,6 +206,7 @@ tracked な `config/` や `docs/` を汚さずにローカル確認したい場�
 - GitHub Actions から自動投稿する場合は、GitHub Secrets に同じ 4 つの値を追加してください
 - Actions の定期実行では新規公演を live 投稿し、`push` 実行では投稿しません
 - Actions の手動実行では `post_mode` に `off` / `dry-run` / `live` を指定できます
+- Actions の手動実行では `flyer_classify_limit` で、その回のチラシ AI 判定の上限投稿数を指定できます（空欄は 150）。導入直後の未判定分を 1 回で処理したい場合に使います
 - Actions 側では `data/output/posted_events.csv` を cache で引き継ぎ、同じ公演の再投稿を防ぎます
 - Actions の `push` 起動ではAPI収集を行わず、`rebuild` のみ実行します。Xの収集は定期実行または手動の `full` 実行で行います
 - Actions のcacheと `pipeline-history-main` artifact には、X収集のsince_id、収集間隔state、クエリ別メトリクスも保存されます

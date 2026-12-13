@@ -422,6 +422,25 @@ function fillForm(detail) {
     link.textContent = url;
     elements.sourceLinks.append(link);
   }
+  const flyerUrls = String(detail.base?.flyer_image_urls || "").split("|").map((url) => url.trim()).filter((url) => url.startsWith("https://"));
+  if (flyerUrls.length) {
+    const flyers = document.createElement("div");
+    flyers.className = "flyer-thumbs";
+    for (const url of flyerUrls) {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      const image = document.createElement("img");
+      image.src = url;
+      image.alt = "チラシ";
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      link.append(image);
+      flyers.append(link);
+    }
+    elements.sourceLinks.append(flyers);
+  }
   state.initialSnapshot = snapshot();
   updatePreview();
 }

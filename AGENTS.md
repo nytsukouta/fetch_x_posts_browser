@@ -21,6 +21,7 @@
 - `src/build_priority_queries_from_masters.py`: 団体・会場マスターから優先検索クエリを生成
 - `src/fetch_x_posts.py`: X Recent Search API による収集
 - `src/extract_events_github_models.py`: Azure OpenAI を使った X 投稿、引用投稿、添付画像からの構造化抽出
+- `src/update_flyer_index.py` / `src/flyer_index.py`: 投稿画像のチラシ判定・知覚ハッシュの記録と、チラシ基準の投稿選別・同一公演判定
 - `src/event_candidate_rules.py`: schedule 掲載と X 投稿候補に共通する公開判定
 - `src/event_cumulative_core.py`: イベント統合・正規化の純粋ロジック
 - `src/build_event_cumulative.py`: 累積観測からイベント単位 CSV を生成
@@ -70,6 +71,7 @@ X 投稿候補の確認には、まず `--post-dry-run` または `src/post_new_
 - X 投稿の重複排除は `tweet_url` または `tweet_id` を基準にする。
 - 累積データに既に存在する投稿を再抽出しない。
 - `structured_events_cumulative.csv` をイベント統合の基礎データとして扱う。
+- イベント統合・公開に使うのはチラシ画像付き投稿だけで、判定結果は `data/output/_state/flyer_index.json` に保存する。チラシのない投稿を根拠に公演を作らない。
 - schedule と X 投稿候補の公開条件は `src/event_candidate_rules.py` の共通ロジックを利用する。
 - `event_cumulative_base.csv` は手動補正前、`event_cumulative.csv` は手動補正後のデータである。
 - 手動補正を解除・変更する場合も、補正前の値を壊さない。

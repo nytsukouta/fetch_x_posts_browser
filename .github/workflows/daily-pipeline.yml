@@ -40,6 +40,11 @@ on:
         required: false
         default: ""
         type: string
+      flyer_classify_limit:
+        description: "チラシAI判定の1回あたり投稿数上限（空欄は既定150、0は判定なし）"
+        required: false
+        default: ""
+        type: string
   push:
     branches:
       - main
@@ -100,7 +105,7 @@ jobs:
                   src/fetch_x_posts.py|src/extract_events_github_models.py|src/x_tweet_context.py|src/github_models_client.py|src/build_priority_queries_from_masters.py|data/output/organization_master.csv|data/output/venue_master.csv|.github/workflows/daily-pipeline.yml)
                     mode="rebuild"
                     ;;
-                  config/manual_event_overrides.json|config/event_aliases.csv|src/event_candidate_rules.py|src/event_cumulative_core.py|src/event_cumulative_llm.py|src/build_event_cumulative.py|src/build_schedule_list.py|src/manual_event_overrides.py|src/run_pipeline.py)
+                  config/manual_event_overrides.json|config/event_aliases.csv|src/event_candidate_rules.py|src/event_cumulative_core.py|src/event_cumulative_llm.py|src/build_event_cumulative.py|src/build_schedule_list.py|src/manual_event_overrides.py|src/run_pipeline.py|src/flyer_index.py|src/update_flyer_index.py)
                     [[ "$mode" == "pages" ]] && mode="rebuild"
                     ;;
                   web/*|docs/*|src/sync_web_to_docs.py)
@@ -142,6 +147,7 @@ jobs:
       FORCE_COLLECT: ${{ github.event_name == 'workflow_dispatch' && inputs.force_collect || false }}
       POST_LIMIT: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.post_limit || '' }}
       POST_HEADER: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.post_header || '' }}
+      FLYER_CLASSIFY_LIMIT: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.flyer_classify_limit || '' }}
       TZ: Asia/Tokyo
       X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
       AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
@@ -165,7 +171,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install test dependencies
-        run: pip install pytest
+        run: pip install pytest pillow
 
       - name: Run unit tests
         run: python -m pytest tests/ -q
@@ -407,6 +413,9 @@ jobs:
           if [[ "$FORCE_COLLECT" == "true" ]]; then
             args+=(--force-collect)
           fi
+          if [[ -n "$FLYER_CLASSIFY_LIMIT" ]]; then
+            args+=(--flyer-classify-limit "$FLYER_CLASSIFY_LIMIT")
+          fi
           python src/run_pipeline.py "${args[@]}"
 
       - name: Build schedule list for post-only
@@ -445,7 +454,13 @@ jobs:
       - name: Run rebuild pipeline
         if: env.PIPELINE_MODE == 'rebuild'
         shell: bash
-        run: python src/run_pipeline.py --rebuild-only
+        run: |
+          set -euo pipefail
+          args=(--rebuild-only)
+          if [[ -n "$FLYER_CLASSIFY_LIMIT" ]]; then
+            args+=(--flyer-classify-limit "$FLYER_CLASSIFY_LIMIT")
+          fi
+          python src/run_pipeline.py "${args[@]}"
 
       - name: Monthly query effectiveness review
         if: success() && env.PIPELINE_MODE == 'full' && github.event_name == 'schedule'
@@ -491,6 +506,7 @@ jobs:
               Path("data/output/event_cumulative.csv"),
               Path("data/output/_state/last_seen_tweet_ids.json"),
               Path("data/output/_state/query_collection_state.json"),
+              Path("data/output/_state/flyer_index.json"),
               Path("data/output/query_collection_metrics.csv"),
               Path("data/output/query_effectiveness_review.csv"),
           ]
