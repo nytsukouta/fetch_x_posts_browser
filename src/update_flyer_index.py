@@ -14,7 +14,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib import error, request
 from urllib.parse import urlparse
 
@@ -45,6 +45,8 @@ DEFAULT_ENV_FILE = ROOT_DIR / ".env"
 DEFAULT_INPUT_CSV = ROOT_DIR / "data" / "output" / "structured_events_filtered_cumulative.csv"
 DEFAULT_CLASSIFY_LIMIT = 150
 MAX_IMAGES_PER_CALL = 8
+MAX_CONSECUTIVE_FAILURES = 3
+PROGRESS_SAVE_INTERVAL = 20
 PERMANENT_DOWNLOAD_ERRORS = {400, 403, 404, 410}
 
 FLYER_SYSTEM_PROMPT = """あなたはX投稿に添付された画像が、演劇などの公演のチラシかどうかを判定するアシスタントです。
@@ -67,7 +69,7 @@ def parse_args() -> argparse.Namespace:
         help="1回の実行で AI 判定する投稿数の上限。0 ならハッシュ計算だけ行う",
     )
     parser.add_argument("--model", default=os.getenv("AZURE_OPENAI_DEPLOYMENT", DEFAULT_MODEL), help="Azure OpenAI のデプロイ名")
-    parser.add_argument("--workers", type=int, default=4, help="画像ダウンロードと AI 判定の並列数")
+    parser.add_argument("--workers", type=int, default=4, help="画像ダウンロードの並列数（AI 判定は1件ずつ）")
     return parser.parse_args()
 
 
@@ -216,35 +218,35 @@ def update_classifications(
     api_key: str,
     api_version: str,
     model: str,
-    workers: int,
+    on_progress: Callable[[], None] | None = None,
 ) -> dict[str, int]:
+    """レート制限を避けるため1件ずつ判定する。連続して失敗したら残りは次回に回す。"""
     posts = posts_needing_classification(rows, index)
     stats = {"classify_pending_posts": len(posts), "classified_posts": 0, "flyer_images": 0, "failed_posts": 0}
     selected = posts[: max(0, limit)]
-    if not selected:
-        return stats
-
-    def run(item: tuple[dict[str, str], list[str]]) -> dict[str, bool | None] | None:
-        row, urls = item
+    images = index["images"]
+    consecutive_failures = 0
+    for position, (row, urls) in enumerate(selected, start=1):
         try:
-            return classify_post(row, urls, api_key, api_version, model)
+            decisions = classify_post(row, urls, api_key, api_version, model)
         except Exception as exc:
             print(f"flyer classification failed (retry later): {row.get('tweet_url', '')}: {exc}", file=sys.stderr)
-            return None
-
-    images = index["images"]
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as executor:
-        for decisions in executor.map(run, selected):
-            if decisions is None:
-                stats["failed_posts"] += 1
+            stats["failed_posts"] += 1
+            consecutive_failures += 1
+            if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                print("flyer classification stopped: 連続して失敗したため残りは次回に判定します", file=sys.stderr)
+                break
+            continue
+        consecutive_failures = 0
+        stats["classified_posts"] += 1
+        for image_url, is_flyer in decisions.items():
+            if is_flyer is None:
                 continue
-            stats["classified_posts"] += 1
-            for image_url, is_flyer in decisions.items():
-                if is_flyer is None:
-                    continue
-                images[image_url]["is_flyer"] = is_flyer
-                images[image_url]["classified_at"] = now_iso()
-                stats["flyer_images"] += int(is_flyer)
+            images[image_url]["is_flyer"] = is_flyer
+            images[image_url]["classified_at"] = now_iso()
+            stats["flyer_images"] += int(is_flyer)
+        if on_progress is not None and position % PROGRESS_SAVE_INTERVAL == 0:
+            on_progress()
     return stats
 
 
@@ -271,7 +273,7 @@ def main() -> int:
         api_key=api_key,
         api_version=api_version,
         model=args.model,
-        workers=args.workers,
+        on_progress=lambda: save_flyer_index(index, index_path),
     )
     save_flyer_index(index, index_path)
 

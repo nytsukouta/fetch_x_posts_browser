@@ -14,7 +14,8 @@ from flyer_index import (
     row_flyer_status,
     select_flyer_rows,
 )
-from update_flyer_index import parse_classification, posts_needing_classification
+from update_flyer_index import parse_classification, posts_needing_classification, update_classifications
+import update_flyer_index
 
 HASH_A = "0" * 64
 HASH_A_NEAR = "1" + "0" * 63
@@ -135,3 +136,26 @@ def test_posts_needing_classification_newest_first_without_duplicate_images():
     ]
     posts = posts_needing_classification(rows, index)
     assert [(row["tweet_url"], urls) for row, urls in posts] == [("new", ["https://x/shared"]), ("old", ["https://x/old_only"])]
+
+
+def test_update_classifications_stops_after_consecutive_failures(monkeypatch):
+    names = [f"img{number}" for number in range(6)]
+    index = make_index(**{name: ok(None) for name in names})
+    rows = [
+        {"tweet_url": name, "created_at": f"2026-01-0{9 - number}", "source_media_image_urls": f"https://x/{name}"}
+        for number, name in enumerate(names)
+    ]
+    calls = []
+
+    def fake_classify(row, urls, *args):
+        calls.append(row["tweet_url"])
+        if len(calls) == 1:
+            return {urls[0]: True}
+        raise RuntimeError("Azure OpenAI API error 429")
+
+    monkeypatch.setattr(update_flyer_index, "classify_post", fake_classify)
+    stats = update_classifications(rows, index, limit=10, api_key="k", api_version="v", model="m")
+    assert calls == ["img0", "img1", "img2", "img3"]
+    assert stats["classified_posts"] == 1 and stats["failed_posts"] == 3
+    assert index["images"]["https://x/img0"]["is_flyer"] is True
+    assert index["images"]["https://x/img4"]["is_flyer"] is None
