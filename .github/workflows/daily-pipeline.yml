@@ -155,6 +155,7 @@ jobs:
       AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
       AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT || 'gpt-5-4-nano' }}
       AZURE_OPENAI_FLYER_DEPLOYMENT: gpt-6-2-sol-pilot
+      AZURE_OPENAI_FLYER_VERIFIER_DEPLOYMENT: gpt-6-luna-pilot
       AZURE_OPENAI_API_VERSION: ${{ vars.AZURE_OPENAI_API_VERSION || '2024-10-21' }}
       X_API_KEY: ${{ secrets.X_API_KEY }}
       X_API_SECRET: ${{ secrets.X_API_SECRET }}

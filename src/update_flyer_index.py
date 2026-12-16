@@ -20,6 +20,7 @@ from urllib import error, request
 from urllib.parse import urlparse
 
 from flyer_index import (
+    DEFAULT_FLYER_APPROVALS_JSON,
     DEFAULT_FLYER_INDEX_JSON,
     STATUS_OK,
     STATUS_UNAVAILABLE,
@@ -27,6 +28,7 @@ from flyer_index import (
     image_needs_classification,
     image_needs_hash,
     load_flyer_index,
+    load_flyer_approvals,
     normalize_flyer_event,
     row_image_urls,
     save_flyer_index,
@@ -133,9 +135,14 @@ def hash_image(image_url: str) -> dict[str, Any] | None:
     return {"status": STATUS_OK, "is_flyer": None, "dhash": dhash, "checked_at": now_iso()}
 
 
-def build_classification_messages(image_url: str) -> list[dict[str, Any]]:
+def build_classification_messages(
+    image_url: str, *, verification: bool = False,
+) -> list[dict[str, Any]]:
+    prompt = FLYER_SYSTEM_PROMPT
+    if verification:
+        prompt += "\n公演日の表記そのものに西暦が必要です。年度・シーズン名・曜日・予約日からは補わないでください。"
     return [
-        {"role": "system", "content": FLYER_SYSTEM_PROMPT},
+        {"role": "system", "content": prompt},
         {"role": "user", "content": [{"type": "image_url", "image_url": {"url": image_url, "detail": "high"}}]},
     ]
 
@@ -174,6 +181,8 @@ def classify_post(
     api_key: str,
     api_version: str,
     model: str,
+    *,
+    verification: bool = False,
 ) -> dict[str, dict[str, Any] | None]:
     decisions: dict[str, dict[str, Any] | None] = {}
     gpt6 = model.lower().startswith("gpt-6")
@@ -185,17 +194,17 @@ def classify_post(
                 token=api_key,
                 api_version=api_version,
                 model=model,
-                messages=build_classification_messages(image_url),
+                messages=build_classification_messages(image_url, verification=verification),
                 response_format={"type": "json_object"},
                 temperature=None if gpt6 else 0,
                 max_tokens=MAX_COMPLETION_TOKENS,
-                max_attempts=1 if gpt6 else 5,
+                max_attempts=1 if gpt6 or verification else 5,
                 retry_label="flyer",
             )
             decisions[image_url] = parse_classification(response_payload, 1).get(1)
         except AzureOpenAIContentPolicyViolation:
             print(f"flyer classification blocked by content policy: {image_url}", file=sys.stderr)
-            decisions[image_url] = {"is_flyer": False, "events": []}
+            decisions[image_url] = None if verification else {"is_flyer": False, "events": []}
         except (RuntimeError, ValueError, TypeError, KeyError, IndexError) as exc:
             print(f"flyer classification failed (retry later): {image_url}: {exc}", file=sys.stderr)
             decisions[image_url] = None
@@ -277,6 +286,7 @@ def update_classifications(
             consecutive_failures = 0
             stats["classified_posts"] += 1
         for image_url, decision in completed.items():
+            images[image_url].pop("independent_review", None)
             images[image_url].update(decision)
             images[image_url]["classified_at"] = now_iso()
             images[image_url]["classification_model"] = model
@@ -286,6 +296,54 @@ def update_classifications(
         if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
             print("flyer classification stopped: 連続して失敗したため残りは次回に判定します", file=sys.stderr)
             break
+    return stats
+
+
+def update_independent_reviews(
+    rows: list[dict[str, str]],
+    index: dict[str, Any],
+    *,
+    image_limit: int,
+    api_key: str,
+    api_version: str,
+    model: str,
+    verifier: str,
+    approvals: dict[str, list[dict[str, str]]],
+) -> dict[str, int]:
+    if verifier.casefold() == model.casefold():
+        raise ValueError("照合用のデプロイはチラシ抽出用と分けてください")
+    stats = {"reviewed": 0, "failed": 0}
+    seen = set()
+    attempts = 0
+    images = index["images"]
+    for row in sorted(rows, key=lambda item: str(item.get("created_at") or ""), reverse=True):
+        for url in row_image_urls(row):
+            entry = images.get(url)
+            if (
+                url in seen or url in approvals or not entry
+                or entry.get("status") != STATUS_OK or entry.get("is_flyer") is not True
+                or entry.get("classification_model") != model or not entry.get("events")
+                or "independent_review" in entry
+            ):
+                continue
+            seen.add(url)
+            if not is_safe_image_url(url):
+                print(f"flyer review skipped: unsafe image URL: {url}", file=sys.stderr)
+                continue
+            if attempts >= image_limit:
+                return stats
+            if attempts and verifier.lower().startswith("gpt-6"):
+                time.sleep(GPT6_REQUEST_INTERVAL_SECONDS)
+            attempts += 1
+            decision = classify_post([url], api_key, api_version, verifier, verification=True).get(url)
+            if decision is None:
+                print(f"flyer review failed (retry next run): {url}", file=sys.stderr)
+                stats["failed"] += 1
+                if stats["failed"] >= MAX_CONSECUTIVE_FAILURES:
+                    return stats
+                continue
+            entry["independent_review"] = {"model": verifier, "events": decision["events"]}
+            stats["reviewed"] += 1
     return stats
 
 
@@ -320,6 +378,16 @@ def main() -> int:
         on_progress=lambda: save_flyer_index(index, index_path),
     )
     save_flyer_index(index, index_path)
+
+    verifier = os.getenv("AZURE_OPENAI_FLYER_VERIFIER_DEPLOYMENT", "").strip()
+    if verifier and classify_limit > 0 and image_limit != 0:
+        review_stats = update_independent_reviews(
+            rows, index, image_limit=min(classify_limit, image_limit if image_limit is not None else 10),
+            api_key=api_key, api_version=api_version, model=args.model, verifier=verifier,
+            approvals=load_flyer_approvals(DEFAULT_FLYER_APPROVALS_JSON),
+        )
+        save_flyer_index(index, index_path)
+        print("flyer reviews:", " ".join(f"{key}={value}" for key, value in review_stats.items()))
 
     remaining = len(posts_needing_classification(rows, index))
     print(f"saved flyer index: {index_path}")

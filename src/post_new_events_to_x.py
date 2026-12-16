@@ -336,6 +336,8 @@ def sort_key(row: dict[str, str]) -> tuple[date, str, str]:
 def select_candidate_rows(rows: list[dict[str, str]], posted_ids: set[str], limit: int | None) -> list[dict[str, str]]:
     candidates: list[dict[str, str]] = []
     for row in rows:
+        if row.get("flyer_verified") == "auto":
+            continue
         event_id = (row.get("event_id") or "").strip()
         if not event_id or event_id in posted_ids:
             continue

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from atomic_io import atomic_write_text
 from event_cumulative_core import build_event_key
+from flyer_index import has_flyer_verification
 
 
 SCHEMA_VERSION = 1
@@ -209,7 +210,7 @@ def delete_manual_event_override(payload: Any, target_event_id: str) -> dict[str
 
 
 def unverified_override_fields(record: dict[str, Any], changes: dict[str, str]) -> set[str]:
-    if record.get("flyer_verified") != "true":
+    if not has_flyer_verification(record):
         return set()
     return {
         key for key, value in changes.items()
@@ -234,7 +235,7 @@ def apply_manual_event_overrides(
             index for index, record in enumerate(effective)
             if str(record.get("event_id") or "").strip() == event_id
             and (
-                record.get("flyer_verified") != "true"
+                not has_flyer_verification(record)
                 or not target_urls
                 or bool(split_source_tweet_urls(record) & target_urls)
             )
@@ -261,7 +262,7 @@ def apply_manual_event_overrides(
         if not allowed and rejected:
             continue
         record.update(allowed)
-        if "event_key" in record and record.get("flyer_verified") != "true":
+        if "event_key" in record and not has_flyer_verification(record):
             record["event_key"] = build_event_key(record)
         record["manual_override_updated_at"] = override["updated_at"]
         effective[candidates[0]] = record

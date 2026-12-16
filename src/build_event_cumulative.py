@@ -10,7 +10,6 @@ import csv
 import hashlib
 import json
 import os
-import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +18,9 @@ from event_candidate_rules import is_site_update_notification
 from flyer_index import (
     DEFAULT_FLYER_APPROVALS_JSON,
     DEFAULT_FLYER_INDEX_JSON,
+    flyer_event_key,
     image_needs_classification,
+    independently_verified_events,
     load_flyer_approvals,
     load_flyer_index,
     normalize_flyer_event,
@@ -197,10 +198,7 @@ def build_verified_flyer_records(
     rows: list[dict[str, str]], index: dict[str, Any], organization_names: dict[str, str],
     *, approvals: dict[str, list[dict[str, str]]],
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    def identity_text(value: str) -> str:
-        return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-    groups: dict[tuple[str, ...], list[tuple[dict[str, str], str, str, str]]] = {}
+    groups: dict[tuple[str, ...], list[tuple[dict[str, str], str, str, str, bool]]] = {}
     seen_images = set()
     pending_images = set()
     unreviewed_images = set()
@@ -209,31 +207,35 @@ def build_verified_flyer_records(
         if not tweet_url or is_site_update_notification(row):
             continue
         for url in row_image_urls(row):
-            if url not in approvals:
+            manual = url in approvals
+            if manual:
+                events = approvals[url]
+            else:
                 entry = index["images"].get(url)
+                events = independently_verified_events(entry)
                 if image_needs_classification(entry):
                     pending_images.add(url)
-                elif entry and entry.get("events"):
+                elif not events and entry and entry.get("events"):
                     unreviewed_images.add(url)
+            if not events:
                 continue
             seen_images.add(url)
-            for raw in approvals[url]:
+            for raw in events:
                 event = normalize_flyer_event(raw)
                 if event is None:
                     continue
                 organization = event["organization"]
                 event["organization"] = organization_names.get(compact_text(organization), organization)
-                key = (
-                    identity_text(event["event_name"]),
-                    identity_text(event["venue_name"]),
-                    event["start_date"],
-                    event["end_date"],
-                )
-                groups.setdefault(key, []).append((event, url, tweet_url, row.get("created_at") or ""))
+                key = flyer_event_key(event)
+                groups.setdefault(key, []).append((event, url, tweet_url, row.get("created_at") or "", manual))
 
     records: list[dict[str, Any]] = []
     used_ids = set()
-    for key, sources in sorted(groups.items(), key=lambda item: (min(source[3] for source in item[1]), item[0])):
+    preferred = [(key, [source for source in sources if source[4]] or sources) for key, sources in groups.items()]
+    for key, sources in sorted(
+        preferred, key=lambda item: (not item[1][0][4], min(source[3] for source in item[1]), item[0]),
+    ):
+        manual = sources[0][4]
         sources.sort(key=lambda source: (source[3], source[2], source[1]))
         event = dict(sources[0][0])
         for field in ("organization", "location", "start_time", "category"):
@@ -258,13 +260,13 @@ def build_verified_flyer_records(
             "normalized_location": event["location"],
             "is_event_announcement": "true",
             "has_actionable_schedule_info": "true",
-            "posting_recommendation": "post",
+            "posting_recommendation": "post" if manual else "skip",
             "source_tweet_count": len(tweets),
             "source_tweet_urls": " | ".join(tweets),
             "first_seen_created_at": sources[0][3],
             "last_seen_created_at": sources[-1][3],
             "flyer_image_urls": " | ".join(images),
-            "flyer_verified": "true",
+            "flyer_verified": "true" if manual else "auto",
         })
     return records, {
         "checked_flyers": len(seen_images),

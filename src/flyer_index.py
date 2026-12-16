@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -131,8 +132,50 @@ def load_flyer_approvals(path: Path) -> dict[str, list[dict[str, str]]]:
     return approvals
 
 
+def flyer_event_key(event: dict[str, str]) -> tuple[str, str, str, str]:
+    def identity_text(value: str) -> str:
+        return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+    return (
+        identity_text(event["event_name"]),
+        identity_text(event["venue_name"]),
+        event["start_date"],
+        event["end_date"],
+    )
+
+
+def independently_verified_events(entry: dict[str, Any] | None) -> list[dict[str, str]]:
+    if not entry or entry.get("status") != STATUS_OK or entry.get("is_flyer") is not True:
+        return []
+    review = entry.get("independent_review")
+    model = entry.get("classification_model")
+    if not isinstance(review, dict) or not isinstance(model, str) or not model:
+        return []
+    verifier = review.get("model")
+    if not isinstance(verifier, str) or not verifier or verifier.casefold() == model.casefold():
+        return []
+    candidates, checks = entry.get("events"), review.get("events")
+    if not isinstance(candidates, list) or not isinstance(checks, list):
+        return []
+    by_key: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
+    for raw in checks:
+        if (event := normalize_flyer_event(raw)) is not None:
+            by_key.setdefault(flyer_event_key(event), []).append(event)
+    verified = []
+    for raw in candidates:
+        event = normalize_flyer_event(raw)
+        if event is None or not (matches := by_key.get(flyer_event_key(event))):
+            continue
+        time_matches = [match for match in matches if match["start_time"] == event["start_time"]]
+        for field in ("organization", "location", "start_time", "category"):
+            if not any(match[field] == event[field] for match in (time_matches or matches)):
+                event[field] = ""
+        verified.append(event)
+    return verified
+
+
 def has_flyer_verification(row: dict[str, Any]) -> bool:
-    return row.get("flyer_verified") == "true"
+    return row.get("flyer_verified") in ("true", "auto")
 
 
 def verified_flyer_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:

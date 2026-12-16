@@ -309,6 +309,54 @@ def test_approval_file_validates_transcribed_values(tmp_path):
         load_flyer_approvals(path)
 
 
+def test_independent_reviews_limit_calls_and_leave_failed_images_pending(monkeypatch):
+    urls = [f"https://pbs.twimg.com/media/{n}.jpg" for n in range(5)]
+    event = {"event_name": "Play", "start_date": "2099-12-01", "venue_name": "Hall"}
+    index = {"images": {
+        url: ok(True) | {"events": [event], "classification_model": "sol"} for url in urls
+    }}
+    index["images"][urls[1]]["independent_review"] = {"model": "luna", "events": []}
+    rows = [{"source_media_image_urls": "|".join(urls)}]
+    calls = []
+
+    def classify(images, key, version, model, *, verification):
+        assert model == "luna" and verification
+        url, = images
+        calls.append(url)
+        return {url: None if url == urls[2] else {"is_flyer": True, "events": [event]}}
+
+    monkeypatch.setattr(update_flyer_index, "classify_post", classify)
+    stats = update_flyer_index.update_independent_reviews(
+        rows, index, image_limit=2, api_key="key", api_version="v", model="sol", verifier="luna",
+        approvals={urls[0]: []},
+    )
+    assert calls == urls[2:4]
+    assert stats == {"reviewed": 1, "failed": 1}
+    assert "independent_review" not in index["images"][urls[2]]
+    assert index["images"][urls[3]]["independent_review"] == {"model": "luna", "events": [event]}
+
+
+def test_automatic_records_require_agreement_and_manual_review_takes_priority():
+    event = {"event_name": "Play", "start_date": "2099-12-01", "venue_name": "Hall", "organization": "A"}
+    index = make_index(play=ok(True) | {
+        "classification_model": "sol", "events": [event, event | {"start_date": "2099-12-02"}],
+        "independent_review": {"model": "luna", "events": [event | {"organization": "B"}]},
+    })
+    rows = [{"tweet_url": "tweet", "source_media_image_urls": "https://x/play"}]
+    records, _ = build_verified_flyer_records(rows, index, {}, approvals={})
+    assert [(r["start_date"], r["organization"], r["flyer_verified"]) for r in records] == [
+        ("2099-12-01", "", "auto"),
+    ]
+    assert build_verified_flyer_records(rows, index, {}, approvals={"https://x/play": []})[0] == []
+    records, _ = build_verified_flyer_records(rows, index, {}, approvals={"https://x/play": [event]})
+    assert [(r["organization"], r["flyer_verified"]) for r in records] == [("A", "true")]
+    manual = {"https://x/later": [event | {"start_date": "2099-12-03"}]}
+    later = {"tweet_url": "later", "source_media_image_urls": "https://x/later", "created_at": "2099-12-02"}
+    before, _ = build_verified_flyer_records([later], index, {}, approvals=manual)
+    after, _ = build_verified_flyer_records([*rows, later], index, {}, approvals=manual)
+    assert next(r["event_id"] for r in after if r["flyer_verified"] == "true") == before[0]["event_id"]
+
+
 def test_public_schedule_and_x_dry_run_exclude_legacy_and_invalid_records(tmp_path, monkeypatch):
     events_csv = tmp_path / "events.csv"
     public_json = tmp_path / "schedule.json"
@@ -320,6 +368,7 @@ def test_public_schedule_and_x_dry_run_exclude_legacy_and_invalid_records(tmp_pa
     }
     write_csv([
         future,
+        future | {"event_id": "auto", "event_name": "Auto", "flyer_verified": "auto"},
         future | {"event_id": "legacy", "flyer_verified": "", "manual_publish_status": "published"},
         future | {"event_id": "invalid", "venue_name": "", "manual_publish_status": "published"},
         future | {"event_id": "renamed", "source_tweet_urls": "https://x.com/a/status/1 | https://x.com/a/status/2"},
@@ -334,7 +383,9 @@ def test_public_schedule_and_x_dry_run_exclude_legacy_and_invalid_records(tmp_pa
         "--pages-json", str(public_json), "--output-csv", str(tmp_path / "schedule.csv"),
     ])
     assert build_schedule_list.main() == 0
-    assert {item["event_id"] for item in json.loads(public_json.read_text(encoding="utf-8"))["items"]} == {"verified", "renamed"}
+    assert {item["event_id"] for item in json.loads(public_json.read_text(encoding="utf-8"))["items"]} == {
+        "verified", "renamed", "auto",
+    }
     ids = []
     monkeypatch.setattr(post_new_events_to_x, "load_dotenv", lambda _: None)
     monkeypatch.setattr(post_new_events_to_x, "run_dry", lambda rows, *_: ids.extend(row["event_id"] for row in rows) or 0)

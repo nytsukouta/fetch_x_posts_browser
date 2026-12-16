@@ -32,7 +32,7 @@
 - `event_id` はファイル内一意
 - `items` は `performance_schedule` 昇順
 - `normalized_location` は詳細地域を保持し、`prefecture` はフィルター用の派生値
-- 原画像で公演名・西暦を含む日付・会場を照合し、`config/flyer_approvals.json` に承認を記録した公演だけを含む。AI候補は直接含めない。任意項目は確認できなければ空欄
+- 公演名・西暦を含む日付・会場を原画像で確認した公演だけを含む。手動承認、またはSolとLunaによる独立した読み取りが一致した公演が対象。Solの候補だけでは掲載しない。任意項目は確認できなければ空欄
 - `manual_publish_status` が `excluded` の公演は除外する。手動補正でチラシ確認を省略したり、確認済みの情報を上書きしたりはできない
 
 ## master_data.json
