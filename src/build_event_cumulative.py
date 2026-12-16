@@ -260,7 +260,7 @@ def build_verified_flyer_records(
             "normalized_location": event["location"],
             "is_event_announcement": "true",
             "has_actionable_schedule_info": "true",
-            "posting_recommendation": "post" if manual else "skip",
+            "posting_recommendation": "post",
             "source_tweet_count": len(tweets),
             "source_tweet_urls": " | ".join(tweets),
             "first_seen_created_at": sources[0][3],

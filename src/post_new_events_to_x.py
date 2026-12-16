@@ -336,8 +336,6 @@ def sort_key(row: dict[str, str]) -> tuple[date, str, str]:
 def select_candidate_rows(rows: list[dict[str, str]], posted_ids: set[str], limit: int | None) -> list[dict[str, str]]:
     candidates: list[dict[str, str]] = []
     for row in rows:
-        if row.get("flyer_verified") == "auto":
-            continue
         event_id = (row.get("event_id") or "").strip()
         if not event_id or event_id in posted_ids:
             continue
@@ -510,10 +508,8 @@ def run_dry(candidates: list[dict[str, str]], hashtag: str, header_label: str, s
     if not candidates:
         print("dry-run: 投稿対象の新規公演はありません")
         return 0
-    print(f"dry-run posts: {len(candidates)} events")
-    for index, row in enumerate(candidates, start=1):
-        print(f"dry-run post {index}/{len(candidates)}")
-        print(build_post_text(row, hashtag, header_label, site_url))
+    print(f"dry-run summary post: {len(candidates)} events")
+    print(build_summary_post_text(candidates, hashtag, header_label, site_url))
     print(f"dry-run candidates: {len(candidates)}")
     return 0
 
@@ -525,25 +521,16 @@ def post_candidates(
     site_url: str,
     posted_log_path: Path,
 ) -> tuple[int, int]:
-    posted_count = 0
-    duplicate_count = 0
+    print(f"posting summary of {len(candidates)} events")
+    try:
+        tweet_id = post_tweet(build_summary_post_text(candidates, hashtag, header_label, site_url))
+    except DuplicateTweetContentError:
+        append_post_log(posted_log_path, [build_post_log_row(row, "") for row in candidates])
+        print("skipping duplicate summary content")
+        return 0, len(candidates)
 
-    for index, row in enumerate(candidates, start=1):
-        event_id = (row.get("event_id") or "").strip()
-        event_name = (row.get("event_name") or "名称未設定").strip()
-        print(f"posting event {index}/{len(candidates)}: {event_id or event_name}")
-        try:
-            tweet_id = post_tweet(build_post_text(row, hashtag, header_label, site_url))
-        except DuplicateTweetContentError:
-            duplicate_count += 1
-            append_post_log(posted_log_path, [build_post_log_row(row, "")])
-            print(f"skipping duplicate content: {event_id or event_name}")
-            continue
-
-        posted_count += 1
-        append_post_log(posted_log_path, [build_post_log_row(row, tweet_id)])
-
-    return posted_count, duplicate_count
+    append_post_log(posted_log_path, [build_post_log_row(row, tweet_id) for row in candidates])
+    return len(candidates), 0
 
 
 def main() -> int:

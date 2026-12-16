@@ -407,4 +407,4 @@ def test_public_schedule_and_x_dry_run_exclude_legacy_and_invalid_records(tmp_pa
         "post_new_events_to_x", "--events-csv", str(events_csv), "--posted-log-csv", str(posted_csv), "--dry-run",
     ])
     assert post_new_events_to_x.main() == 0
-    assert ids == ["verified"]
+    assert ids == ["auto", "verified"]
