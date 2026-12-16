@@ -26,6 +26,7 @@ from manual_event_overrides import (
     now_iso,
     override_revision,
     split_source_tweet_urls,
+    unverified_override_fields,
     upsert_manual_event_override,
     write_manual_event_overrides,
 )
@@ -392,6 +393,9 @@ class MaintenanceService:
                 "updated_at": now_iso(),
             }
             updated = upsert_manual_event_override(current, override)
+            changes = next(item["set"] for item in updated["overrides"] if item["target_event_id"] == event_id)
+            if unverified_override_fields(detail["base"], changes):
+                raise ApiError(400, "チラシ確認済みの公演情報は上書きできません。掲載除外だけ設定できます。")
             write_manual_event_overrides(self.overrides_json, updated)
             try:
                 rebuild = self.rebuild()

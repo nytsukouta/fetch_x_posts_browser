@@ -63,7 +63,7 @@ def test_list_save_and_delete_override(service):
         {"revision": revision, "set": {"event_name": "正式名"}, "note": "確認済み"},
     )
     assert saved["event"]["effective"]["event_name"] == "正式名"
-    assert saved["event"]["schedule"]["event_name"] == "正式名"
+    assert saved["event"]["schedule"] is None
 
     new_revision = saved["event"]["revision"]
     deleted = service.delete_override("event-a", {"revision": new_revision})
@@ -85,7 +85,7 @@ def test_unregistered_manual_organization_is_reported(service):
     )
 
     assert saved["event"]["organization_master"] is None
-    assert saved["event"]["schedule"]["organization_id"] == ""
+    assert saved["event"]["schedule"] is None
     assert service.status()["counts"]["organization_unregistered"] == 1
     issue = service.status()["correction_issues"][0]
     assert issue["type"] == "organization_unregistered"

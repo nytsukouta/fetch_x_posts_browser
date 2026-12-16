@@ -208,6 +208,16 @@ def delete_manual_event_override(payload: Any, target_event_id: str) -> dict[str
     return result
 
 
+def unverified_override_fields(record: dict[str, Any], changes: dict[str, str]) -> set[str]:
+    if record.get("flyer_verified") != "true":
+        return set()
+    return {
+        key for key, value in changes.items()
+        if value != str(record.get(key) or "")
+        and not (key == "manual_publish_status" and value in {"excluded", "default"})
+    }
+
+
 def apply_manual_event_overrides(
     records: list[dict[str, Any]], overrides: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -215,13 +225,21 @@ def apply_manual_event_overrides(
         {"version": SCHEMA_VERSION, "overrides": overrides}
     )["overrides"]
     effective = [dict(record) for record in records]
-    stats: dict[str, Any] = {"applied": 0, "orphan": [], "ambiguous": []}
+    stats: dict[str, Any] = {"applied": 0, "orphan": [], "ambiguous": [], "unverified_changes_ignored": []}
 
     for override in normalized_overrides:
         event_id = override["target_event_id"]
-        candidates = [index for index, record in enumerate(effective) if str(record.get("event_id") or "").strip() == event_id]
+        target_urls = set(override["target_source_tweet_urls"])
+        candidates = [
+            index for index, record in enumerate(effective)
+            if str(record.get("event_id") or "").strip() == event_id
+            and (
+                record.get("flyer_verified") != "true"
+                or not target_urls
+                or bool(split_source_tweet_urls(record) & target_urls)
+            )
+        ]
         if not candidates:
-            target_urls = set(override["target_source_tweet_urls"])
             if target_urls:
                 candidates = [
                     index
@@ -236,8 +254,14 @@ def apply_manual_event_overrides(
             continue
 
         record = dict(effective[candidates[0]])
-        record.update(override["set"])
-        if "event_key" in record:
+        rejected = unverified_override_fields(record, override["set"])
+        if rejected:
+            stats["unverified_changes_ignored"].append(event_id)
+        allowed = {key: value for key, value in override["set"].items() if key not in rejected}
+        if not allowed and rejected:
+            continue
+        record.update(allowed)
+        if "event_key" in record and record.get("flyer_verified") != "true":
             record["event_key"] = build_event_key(record)
         record["manual_override_updated_at"] = override["updated_at"]
         effective[candidates[0]] = record

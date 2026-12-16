@@ -85,7 +85,7 @@ def call_chat_completion(
     model: str,
     messages: list[dict[str, Any]],
     response_format: dict[str, Any] | None = None,
-    temperature: float = 0.0,
+    temperature: float | None = 0.0,
     max_tokens: int | None = None,
     timeout: float = 60.0,
     max_attempts: int = 5,
@@ -99,11 +99,13 @@ def call_chat_completion(
     """
     endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "").strip()
     inference_url = build_chat_completions_url(endpoint, model, api_version)
-    payload: dict[str, Any] = {"messages": messages, "temperature": temperature}
+    payload: dict[str, Any] = {"messages": messages}
+    if temperature is not None:
+        payload["temperature"] = temperature
     if response_format is not None:
         payload["response_format"] = response_format
     if max_tokens is not None:
-        token_limit_field = "max_completion_tokens" if model.lower().startswith("gpt-5") else "max_tokens"
+        token_limit_field = "max_completion_tokens" if model.lower().startswith(("gpt-5", "gpt-6")) else "max_tokens"
         payload[token_limit_field] = max_tokens
 
     label = f" [{retry_label}]" if retry_label else ""

@@ -24,6 +24,7 @@ from build_schedule_list import (
     write_csv as write_schedule_csv,
     write_json as write_schedule_json,
 )
+from flyer_index import verified_flyer_rows
 from manual_event_overrides import apply_manual_event_overrides, load_manual_event_overrides
 
 
@@ -49,7 +50,8 @@ def rebuild_maintained_outputs(
     venue_rows = load_csv_rows(venue_master_csv)
     organization_index = index_master(organization_rows, "organization_name_normalized")
     venue_index = index_master(venue_rows, "venue_name_normalized")
-    schedule_rows = build_schedule_rows(effective_records, organization_index, venue_index)
+    verified_rows = verified_flyer_rows(effective_records)
+    schedule_rows = build_schedule_rows(verified_rows, organization_index, venue_index)
     write_schedule_csv(schedule_rows, schedule_csv)
     write_schedule_json(schedule_rows, schedule_json)
 
@@ -58,6 +60,7 @@ def rebuild_maintained_outputs(
         "base_count": len(base_records),
         "effective_count": len(effective_records),
         "schedule_count": len(schedule_rows),
+        "unverified_count": len(effective_records) - len(verified_rows),
     }
 
 

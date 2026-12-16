@@ -17,8 +17,10 @@ from typing import Any
 from urllib import error, parse, request
 
 from event_candidate_rules import is_schedule_eligible_event, parse_iso_date
+from flyer_index import verified_flyer_rows
 from github_models_client import load_dotenv
 from atomic_io import atomic_open
+from manual_event_overrides import split_source_tweet_urls
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -547,7 +549,14 @@ def main() -> int:
     load_dotenv(DEFAULT_ENV_FILE)
 
     event_rows = load_csv_rows(Path(args.events_csv))
-    posted_ids = load_posted_event_ids(Path(args.posted_log_csv))
+    verified_rows = verified_flyer_rows(event_rows)
+    if len(event_rows) != len(verified_rows):
+        print(f"X投稿候補: チラシ未確認の {len(event_rows) - len(verified_rows)} 件を除外しました")
+    event_rows = verified_rows
+    posted_rows = load_csv_rows(Path(args.posted_log_csv))
+    posted_ids = {row["event_id"].strip() for row in posted_rows if row.get("event_id")}
+    posted_urls = {row["source_tweet_url"].strip() for row in posted_rows if row.get("source_tweet_url")}
+    event_rows = [row for row in event_rows if not split_source_tweet_urls(row) & posted_urls]
     allowed_ids = load_allowed_event_ids(Path(args.allowed_event_ids_csv)) if args.allowed_event_ids_csv else None
     if allowed_ids is not None:
         before = len(event_rows)

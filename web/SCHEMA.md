@@ -32,8 +32,8 @@
 - `event_id` はファイル内一意
 - `items` は `performance_schedule` 昇順
 - `normalized_location` は詳細地域を保持し、`prefecture` はフィルター用の派生値
-- 手動補正の `manual_reference_url` は、団体・会場マスターや投稿者プロフィールより優先する
-- `manual_publish_status` が `excluded` の公演は除外し、`published` は最低限の日付と名称があれば自動判定より優先して掲載する
+- 原画像で公演名・西暦を含む日付・会場を照合し、`config/flyer_approvals.json` に承認を記録した公演だけを含む。AI候補は直接含めない。任意項目は確認できなければ空欄
+- `manual_publish_status` が `excluded` の公演は除外する。手動補正でチラシ確認を省略したり、確認済みの情報を上書きしたりはできない
 
 ## master_data.json
 

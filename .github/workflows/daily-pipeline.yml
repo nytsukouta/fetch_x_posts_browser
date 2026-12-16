@@ -148,11 +148,13 @@ jobs:
       POST_LIMIT: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.post_limit || '' }}
       POST_HEADER: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.post_header || '' }}
       FLYER_CLASSIFY_LIMIT: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.flyer_classify_limit || '' }}
+      FLYER_CLASSIFY_IMAGE_LIMIT: ${{ github.event_name == 'push' && '0' || '10' }}
       TZ: Asia/Tokyo
       X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
       AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
       AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
       AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT || 'gpt-5-4-nano' }}
+      AZURE_OPENAI_FLYER_DEPLOYMENT: gpt-6-2-sol-pilot
       AZURE_OPENAI_API_VERSION: ${{ vars.AZURE_OPENAI_API_VERSION || '2024-10-21' }}
       X_API_KEY: ${{ secrets.X_API_KEY }}
       X_API_SECRET: ${{ secrets.X_API_SECRET }}
@@ -198,7 +200,6 @@ jobs:
           fi
 
       - name: Restore pipeline caches
-        if: env.PIPELINE_MODE != 'pages'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -214,7 +215,6 @@ jobs:
             posted-events-${{ github.ref_name }}-
 
       - name: Restore durable pipeline history
-        if: env.PIPELINE_MODE != 'pages'
         shell: bash
         env:
           ACTIONS_REPO_TOKEN: ${{ github.token }}
@@ -337,7 +337,6 @@ jobs:
           PY
 
       - name: Seed cumulative history baseline
-        if: env.PIPELINE_MODE != 'pages'
         shell: bash
         run: |
           set -euo pipefail
@@ -423,10 +422,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f data/output/event_cumulative.csv || {
-            echo "data/output/event_cumulative.csv is required for post-only"
-            exit 1
-          }
+          python src/build_event_cumulative.py
           python src/build_schedule_list.py --events-csv data/output/event_cumulative.csv
 
       - name: Run X post-only pipeline
@@ -461,6 +457,14 @@ jobs:
             args+=(--flyer-classify-limit "$FLYER_CLASSIFY_LIMIT")
           fi
           python src/run_pipeline.py "${args[@]}"
+
+      - name: Rebuild Pages data from verified flyers without AI
+        if: env.PIPELINE_MODE == 'pages'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python src/build_event_cumulative.py
+          python src/build_schedule_list.py
 
       - name: Monthly query effectiveness review
         if: success() && env.PIPELINE_MODE == 'full' && github.event_name == 'schedule'

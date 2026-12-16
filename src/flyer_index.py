@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from atomic_io import atomic_write_text
+from github_models_client import is_safe_image_url
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_FLYER_INDEX_JSON = ROOT_DIR / "data" / "output" / "_state" / "flyer_index.json"
+DEFAULT_FLYER_APPROVALS_JSON = ROOT_DIR / "config" / "flyer_approvals.json"
 FLYER_INDEX_VERSION = 1
 DHASH_SIZE = 16
 # 256bit dHash のハミング距離。実データでは同じ画像の再アップロードが 0〜24、
@@ -73,7 +76,71 @@ def image_needs_hash(entry: dict[str, Any] | None) -> bool:
 def image_needs_classification(entry: dict[str, Any] | None) -> bool:
     if entry is None:
         return True
-    return entry.get("status") == STATUS_OK and entry.get("is_flyer") is None
+    return entry.get("status") == STATUS_OK and (
+        entry.get("is_flyer") is None
+        or (entry.get("is_flyer") is True and not isinstance(entry.get("events"), list))
+    )
+
+
+def normalize_flyer_event(raw: Any) -> dict[str, str] | None:
+    if not isinstance(raw, dict):
+        return None
+
+    def text(key: str) -> str:
+        value = raw.get(key)
+        return value.strip() if isinstance(value, str) else ""
+
+    start = text("start_date")
+    end = text("end_date")
+    try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", start) or not text("event_name") or not text("venue_name"):
+            return None
+        first_date = date.fromisoformat(start)
+        if end and (not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", end) or date.fromisoformat(end) < first_date):
+            return None
+    except ValueError:
+        return None
+    start_time = text("start_time")
+    return {
+        "event_name": text("event_name"),
+        "venue_name": text("venue_name"),
+        "start_date": start,
+        "end_date": end if end != start else "",
+        "start_time": start_time if re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", start_time) else "",
+        "organization": text("organization"),
+        "location": text("location"),
+        "category": text("category"),
+    }
+
+
+def load_flyer_approvals(path: Path) -> dict[str, list[dict[str, str]]]:
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, dict) or set(payload) != {"images"} or not isinstance(payload["images"], dict):
+        raise ValueError(f"チラシ承認ファイルの形式が不正です: {path}")
+    approvals: dict[str, list[dict[str, str]]] = {}
+    for url, raw_events in payload["images"].items():
+        if url != url.strip() or not is_safe_image_url(url) or not isinstance(raw_events, list):
+            raise ValueError(f"チラシ承認の画像URLまたは公演一覧が不正です: {path}: {url}")
+        events = []
+        for number, raw in enumerate(raw_events, 1):
+            event = normalize_flyer_event(raw)
+            if event is None or any(key not in event or event[key] != value for key, value in raw.items()):
+                raise ValueError(f"チラシ承認の公演情報が不正です: {path}: {url} #{number}")
+            events.append(event)
+        approvals[url] = events
+    return approvals
+
+
+def has_flyer_verification(row: dict[str, Any]) -> bool:
+    return row.get("flyer_verified") == "true"
+
+
+def verified_flyer_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        row for row in rows
+        if has_flyer_verification(row) and split_image_urls(row.get("flyer_image_urls"))
+        and normalize_flyer_event(row) is not None
+    ]
 
 
 def row_flyer_status(row: dict[str, Any], index: dict[str, Any]) -> tuple[str, list[tuple[str, str]]]:

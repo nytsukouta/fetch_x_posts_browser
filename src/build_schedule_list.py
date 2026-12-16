@@ -11,11 +11,12 @@ from typing import Any
 
 from atomic_io import atomic_open
 from event_candidate_rules import build_date_range, is_schedule_eligible_event
+from flyer_index import has_flyer_verification, verified_flyer_rows
 from location_normalization import extract_prefecture
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_EVENTS_CSV = ROOT_DIR / "data" / "output" / "structured_events_filtered.csv"
+DEFAULT_EVENTS_CSV = ROOT_DIR / "data" / "output" / "event_cumulative.csv"
 DEFAULT_ORGANIZATION_MASTER_CSV = ROOT_DIR / "data" / "output" / "organization_master.csv"
 DEFAULT_VENUE_MASTER_CSV = ROOT_DIR / "data" / "output" / "venue_master.csv"
 DEFAULT_OUTPUT_CSV = ROOT_DIR / "data" / "output" / "schedule_list.csv"
@@ -237,7 +238,9 @@ def build_schedule_rows(
 
         candidate_rows.append(event_row)
 
-    candidate_rows = suppress_preview_like_duplicates(candidate_rows)
+    candidate_rows = [row for row in candidate_rows if has_flyer_verification(row)] + suppress_preview_like_duplicates(
+        [row for row in candidate_rows if not has_flyer_verification(row)]
+    )
 
     schedule_by_key: dict[tuple[str, str, str, str, str, str], dict[str, Any]] = {}
 
@@ -249,14 +252,16 @@ def build_schedule_rows(
         date_range = build_date_range(event_row)
         event_name = (event_row.get("event_name") or "").strip()
 
-        dedupe_key = build_schedule_identity_key(event_row)
+        verified = has_flyer_verification(event_row)
+        event_id = (event_row.get("event_id") or "").strip()
+        dedupe_key = (event_id, "", "", "", "", "") if verified else build_schedule_identity_key(event_row)
 
         organization_row = lookup_master(organization_index, organization_name)
         venue_row = lookup_master(venue_index, venue_name)
         reference_url, reference_source = choose_reference_url(event_row, organization_row, venue_row)
 
         candidate_row = {
-            "event_id": (event_row.get("event_id") or "").strip(),
+            "event_id": event_id,
             "event_name": event_name,
             "organization_id": (organization_row.get("organization_id") or "").strip() if organization_row else "",
             "organization_name": organization_name,
@@ -273,13 +278,15 @@ def build_schedule_rows(
             "_start_date": start_date,
             "_end_date": end_date,
             "_category": (event_row.get("category") or "").strip(),
+            "_flyer_verified": verified,
         }
 
         existing_key = None
-        for key, existing_candidate in schedule_by_key.items():
-            if schedule_rows_look_same(existing_candidate, candidate_row):
-                existing_key = key
-                break
+        if not verified:
+            for key, existing_candidate in schedule_by_key.items():
+                if not existing_candidate["_flyer_verified"] and schedule_rows_look_same(existing_candidate, candidate_row):
+                    existing_key = key
+                    break
 
         if existing_key is not None:
             dedupe_key = existing_key
@@ -305,6 +312,7 @@ def build_schedule_rows(
         row.pop("_start_date", None)
         row.pop("_end_date", None)
         row.pop("_category", None)
+        row.pop("_flyer_verified", None)
         rows.append(row)
     rows.sort(key=lambda row: (row["performance_schedule"], row["organization_name"], row["venue_name"], row["event_name"]))
     return rows
@@ -453,12 +461,15 @@ def write_json(rows: list[dict[str, Any]], output_path: Path) -> None:
 def main() -> int:
     args = parse_args()
     event_rows = load_csv_rows(Path(args.events_csv))
+    verified_rows = verified_flyer_rows(event_rows)
+    if len(event_rows) != len(verified_rows):
+        print(f"schedule: チラシ未確認の {len(event_rows) - len(verified_rows)} 件を除外しました")
     organization_rows = load_csv_rows(Path(args.organization_master_csv))
     venue_rows = load_csv_rows(Path(args.venue_master_csv))
 
     organization_index = index_master(organization_rows, "organization_name_normalized")
     venue_index = index_master(venue_rows, "venue_name_normalized")
-    schedule_rows = build_schedule_rows(event_rows, organization_index, venue_index)
+    schedule_rows = build_schedule_rows(verified_rows, organization_index, venue_index)
     write_csv(schedule_rows, Path(args.output_csv))
     json_text = serialize_json_payload(build_json_payload(schedule_rows))
     write_json_text(Path(args.output_json), json_text)

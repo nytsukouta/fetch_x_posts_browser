@@ -41,7 +41,17 @@ def test_applies_only_specified_fields_and_keeps_event_id():
     assert records[0]["event_id"] == "event-a"
     assert records[0]["event_name"] == "正式名"
     assert records[0]["organization"] == "劇団A"
-    assert stats == {"applied": 1, "orphan": [], "ambiguous": []}
+    assert stats == {"applied": 1, "orphan": [], "ambiguous": [], "unverified_changes_ignored": []}
+
+
+def test_verified_event_rejects_unproven_corrections_but_keeps_exclusion():
+    base = _record(flyer_verified="true", venue_name="元の会場")
+    events, stats = apply_manual_event_overrides(
+        [base], [_override(venue_name="別会場", manual_publish_status="excluded")]
+    )
+    assert events[0]["venue_name"] == base["venue_name"]
+    assert events[0]["manual_publish_status"] == "excluded"
+    assert stats["unverified_changes_ignored"] == ["event-a"]
 
 
 def test_explicit_blank_clears_value():

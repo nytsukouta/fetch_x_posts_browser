@@ -4,6 +4,8 @@ import unicodedata
 from datetime import date
 from typing import Any
 
+from flyer_index import has_flyer_verification, normalize_flyer_event
+
 
 THEATER_SIGNAL_PATTERNS = [
     "演劇",
@@ -201,6 +203,8 @@ def is_schedule_eligible_event(row: dict[str, str]) -> bool:
         return False
     if publication_status == "excluded":
         return False
+    if has_flyer_verification(row):
+        return normalize_flyer_event(row) is not None and not contains_any(venue_name, EXCLUDED_VENUE_PATTERNS)
     if publication_status == "published":
         return parse_iso_date(row.get("start_date") or "") is not None and bool(event_name or organization_name)
     if publication_status == "review":

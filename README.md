@@ -13,21 +13,28 @@
 1. `src/build_priority_queries_from_masters.py` で検索クエリを再生成する
 2. `src/fetch_x_posts.py` で X recent search API から収集する
 3. `src/extract_events_github_models.py` でイベント情報を構造化する
-4. `src/update_flyer_index.py` で投稿画像のチラシ判定と画像ハッシュを更新する
-5. `src/build_event_cumulative.py` と `src/build_schedule_list.py` で、チラシ付き投稿だけを統合・公開用データにする
+4. `src/update_flyer_index.py` で画像がチラシかを判定し、チラシに明記された公演情報と画像ハッシュを保存する
+5. `src/build_event_cumulative.py` と `src/build_schedule_list.py` で、チラシで確認できた公演だけを統合・公開用データにする
 
 ### チラシ基準の公演判定
 
 X の本文は表記ゆれが多く、同じ公演が別イベントとして重複しやすいため、公演の根拠と同一性の判定はチラシ画像を基準にします。
 
-- 公演の根拠として使うのは、チラシ画像が付いた投稿だけです（引用元投稿のチラシも含みます）。チラシのない投稿は統合・公開に使いません
-- 画像ごとの判定結果は `data/output/_state/flyer_index.json` に保存し、次回以降は再判定しません。画像 URL ごとに、チラシかどうか（`is_flyer`）、知覚ハッシュ（dHash 256bit）、取得不可（`unavailable`）を記録します
-- AI によるチラシ判定は 1 回の実行につき `--classify-limit`（既定 150 投稿、新しい投稿から順）までです。未判定の画像しかない投稿は、判定が終わるまで非表示になります。導入直後や判定が追いつくまでは、schedule の件数が一時的に減ります
+- 公演名・西暦を含む公演日・会場名が同じチラシ画像に明記され、対応が確定した公演だけを掲載・X投稿候補にします。引用元のチラシも対象ですが、投稿本文や画像間の推測で項目は補いません
+- 主催・開催地・開演時刻・種別は、読めない場合や同じ公演のチラシ間で値が食い違う場合は空欄です。別会場・別日程は、チラシが同じでも別公演です
+- GPT-6.2 Sol の画像判定と公演候補 `events` は `data/output/_state/flyer_index.json` に保存します。候補は未確認のため、公開一覧にも X 投稿にも直接使いません
+- GitHub Actions の定期・手動実行では、新しい投稿から最大10画像（Solへの再試行なし）まで判定します。push 起動ではチラシ判定APIを呼びません。`--classify-limit` は従来どおり投稿数の上限で、`FLYER_CLASSIFY_IMAGE_LIMIT` が設定されている場合は画像数も制限します
 - `--classify-limit 0` を指定すると、AI を呼ばずに画像ハッシュの計算だけを行います。Azure OpenAI の認証情報がない場合も、判定をスキップしてハッシュ計算だけを行います
-- ハッシュが近いチラシ（距離 28 以下）を共有し、日程が矛盾しないイベントは、最初に観測した `event_id` に統合します。日程が重ならない再演は統合しません
-- `event_cumulative*.csv` の `flyer_image_urls` 列に、統合根拠になったチラシ画像の URL が入ります。ローカル保守画面の「元ツイート・チラシ」欄にサムネイルが表示されます
+- 表記を正規化した公演名、確認済みの日程、会場が一致する場合のみ統合します。画像ハッシュや類似タイトルだけでは統合しません
+- `event_cumulative*.csv` には根拠画像の `flyer_image_urls` と確認済みの印 `flyer_verified` を記録します。ローカル保守画面の「元ツイート・チラシ」欄にサムネイルが表示されます
 - チラシのない投稿だけで構成されていた公演に対する `config/manual_event_overrides.json` の補正は、対象がなくなるため orphan になります
 - 画像ハッシュの計算には Pillow が必要です（`pip install pillow`）
+
+#### 候補を確認して掲載する
+
+1. ローカル保守画面の「GitHubから最新データ取得」で索引を取得し、`flyer_index.json` の画像URLを開いて原画像と候補を照合します。日付欄に西暦がなく、シーズン名などから推測するしかない公演は掲載しません。
+2. `config/flyer_approvals.json` の `images` に、索引にある画像URLをキー、公演の配列を値として記録します。各公演には `event_name`、`start_date`（`YYYY-MM-DD`）、`venue_name` が必要です。`end_date`、`start_time`（`HH:MM`）、`organization`、`location`、`category` は同じ画像で確認できた場合だけ記録します。候補に誤りがあれば原画像に従って直し、不明な情報は記録しません。1枚に複数公演があっても、確認できた公演だけを記録します。
+3. 確認した承認ファイルを `main` に反映すると、Actions が承認済みデータのみで一覧を再生成します。掲載を取り消すには該当の公演を承認ファイルから外します。未承認の公演や承認ファイルが空の場合は、従来の一覧を引き継いで掲載しません。元投稿・累積CSV・X投稿履歴は削除しません。
 
 ## API版
 
@@ -128,9 +135,7 @@ GitHub Actions が生成した最新の詳細データを取得し、公演名�
 
 補正内容は `config/manual_event_overrides.json` にだけ永続保存されます。`data/output/event_cumulative.csv` や公開JSONを直接編集しないでください。補正前データは `data/output/event_cumulative_base.csv`、補正適用後データは `data/output/event_cumulative.csv` です。
 
-抽出結果の `posting_recommendation=review` は自動公開されず、保守画面の「要確認」候補に表示されます。元投稿を確認し、必要に応じて公演情報を補正したうえで「公開指定」を「掲載確定」にして保存すると、scheduleへ掲載されます。「除外確定」にすると公開対象から外れます。要確認候補は日程が未確定でも一覧に表示されます。
-
-団体名の補正は対象公演だけに適用され、団体マスターを自動変更しません。補正後の団体名が `data/output/organization_master.csv` に登録済みなら、schedule生成時に団体IDと公式URLも解決されます。未登録名の場合は団体ID・公式URLを自動付与できないため、メンテナンス画面に警告が出ます。正式な団体として継続利用する場合は、先に団体マスターへ登録してください。「公式参照URL」を手動指定すれば参照先は補えますが、未登録団体の警告は解消しません。
+確認済みの公演は「除外確定」で掲載を取りやめられますが、補正で公演情報を書き換えたり、チラシ未確認の公演を「掲載確定」で公開したりはできません。過去の補正データは保管し、確認済みの情報に反する変更は適用しません。公式リンクは確認できた団体・会場のマスターから参照します。
 
 「補正エラーの確認と対処」には、対象公演が見つからない古い補正、複数公演に一致する補正、団体マスター未登録の補正が個別に表示されます。対象がある場合は候補を開いて確認し、古い補正は元投稿を確認してから解除できます。
 
@@ -171,7 +176,7 @@ GitHub Actions が生成した最新の詳細データを取得し、公演名�
 - 同じ `tweet_url` は累積CSVに重複追加せず、新しい投稿だけを追加します
 - 累積データは `data/output/structured_events_cumulative.csv` と `data/output/structured_events_filtered_cumulative.csv` に保存されます
 - イベント単位の統合結果は `data/output/event_cumulative.csv` に保存されます
-- `config/event_aliases.csv` に `canonical_event_id,alias_event_id` を書き足すと、別 event として分かれてしまった同一公演を `event_cumulative.csv` 段階で手動マージできます。canonical 側の `event_id` を残し、tweet 一覧や venue などは値のある側を優先して統合します
+- `config/event_aliases.csv` は過去の統合記録として保持します。チラシ確認済みの公演では、日程や会場の異なる情報を混ぜないため、手動統合表は適用しません
 - 劇団マスターと劇場マスターはパイプラインでは自動更新せず、既存ファイルを参照します
 - 最後にイベント単位データから `data/output/schedule_list.csv` と `docs/data/schedule_list.json` を更新します
 - 抽出段階の JSONL は通常運用では保存せず、必要な時だけ `--debug-outputs` を付けて保存します

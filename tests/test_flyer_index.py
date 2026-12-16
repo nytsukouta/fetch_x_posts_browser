@@ -1,9 +1,17 @@
 from __future__ import annotations
 
 import io
+import csv
+import json
+import sys
 
 from PIL import Image
+import pytest
 
+import build_schedule_list
+import github_models_client
+import post_new_events_to_x
+from build_event_cumulative import build_verified_flyer_records, write_csv
 from event_cumulative_core import merge_records_by_flyer
 from flyer_index import (
     ROW_FLYER,
@@ -11,10 +19,11 @@ from flyer_index import (
     ROW_PENDING,
     compute_dhash,
     hash_distance,
+    load_flyer_approvals,
     row_flyer_status,
     select_flyer_rows,
 )
-from update_flyer_index import parse_classification, posts_needing_classification, update_classifications
+from update_flyer_index import classify_post, parse_classification, posts_needing_classification, update_classifications
 import update_flyer_index
 
 HASH_A = "0" * 64
@@ -27,7 +36,10 @@ def make_index(**entries):
 
 
 def ok(is_flyer, dhash=HASH_A):
-    return {"status": "ok", "is_flyer": is_flyer, "dhash": dhash}
+    entry = {"status": "ok", "is_flyer": is_flyer, "dhash": dhash}
+    if is_flyer:
+        entry["events"] = []
+    return entry
 
 
 def test_row_flyer_status_variants():
@@ -115,21 +127,95 @@ def test_compute_dhash_is_stable_across_resize_and_recompression():
 
 
 def test_parse_classification_ignores_invalid_items():
+    event = {"event_name": "A", "start_date": "2026-07-01", "venue_name": "Hall"}
     payload = {
         "choices": [
             {
                 "message": {
-                    "content": '{"images":[{"index":1,"is_flyer":true},{"index":3,"is_flyer":false},'
-                    '{"index":2,"is_flyer":"yes"}]}'
+                    "content": json.dumps({"images": [
+                        {"index": 1, "is_flyer": True, "events": [
+                            event | {"venue_name": ""},
+                            event | {"start_date": "2026-02-31"},
+                            event | {"start_date": "7/1"},
+                            event | {"start_time": "25:00"},
+                        ]},
+                        {"index": 3, "is_flyer": False, "events": [event]},
+                        {"index": 2, "is_flyer": True},
+                    ]})
                 }
             }
         ]
     }
-    assert parse_classification(payload, 2) == {1: True}
+    decisions = parse_classification(payload, 2)
+    assert set(decisions) == {1}
+    assert len(decisions[1]["events"]) == 1
+    assert decisions[1]["events"][0]["venue_name"] == "Hall"
+    assert decisions[1]["events"][0]["start_time"] == ""
+
+
+def test_classification_requests_use_only_one_image_at_a_time(monkeypatch):
+    seen = []
+
+    def fake_completion(**kwargs):
+        items = kwargs["messages"][1]["content"]
+        assert len(items) == 1 and items[0]["type"] == "image_url"
+        seen.append(items[0]["image_url"]["url"])
+        return {"choices": [{"message": {"content": '{"images":[{"index":1,"is_flyer":true,"events":[]}]}'}}]}
+
+    monkeypatch.setattr(update_flyer_index, "call_chat_completion", fake_completion)
+    urls = ["https://example.test/a", "https://example.test/b"]
+    assert set(classify_post(urls, "token", "version", "model")) == set(urls)
+    assert seen == urls
+
+
+def test_sol_request_uses_completion_limit_without_temperature_or_retries(monkeypatch):
+    requests = []
+
+    def fake_open(req, *, timeout):
+        requests.append(json.loads(req.data))
+        return io.BytesIO(json.dumps({"choices": [{"message": {
+            "content": '{"images":[{"index":1,"is_flyer":true,"events":[]}]}'
+        }}]}).encode())
+
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.test")
+    monkeypatch.setattr(github_models_client.request, "urlopen", fake_open)
+    classify_post(["https://pbs.twimg.com/media/a.jpg"], "token", "version", "gpt-6-2-sol-pilot")
+    assert len(requests) == 1
+    assert requests[0]["max_completion_tokens"] == 2048
+    assert "temperature" not in requests[0] and "max_tokens" not in requests[0]
+
+    attempts = []
+
+    def rate_limited(req, *, timeout):
+        attempts.append(req)
+        raise github_models_client.error.HTTPError(req.full_url, 429, "limited", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(github_models_client.request, "urlopen", rate_limited)
+    assert list(classify_post(["https://pbs.twimg.com/media/a.jpg"], "token", "version", "gpt-6-2-sol-pilot").values()) == [None]
+    assert len(attempts) == 1
+
+
+def test_image_budget_caps_calls_across_multiple_posts(monkeypatch):
+    names = [str(number) for number in range(12)]
+    index = make_index(**{name: ok(None) for name in names})
+    rows = [{"tweet_url": group[0], "source_media_image_urls": "|".join(f"https://x/{name}" for name in group)}
+            for group in (names[:6], names[6:])]
+    calls = []
+
+    def classify(urls, *_):
+        calls.extend(urls)
+        return {url: {"is_flyer": True, "events": []} for url in urls}
+
+    monkeypatch.setattr(update_flyer_index, "classify_post", classify)
+    update_classifications(rows, index, limit=150, image_limit=10, api_key="k", api_version="v", model="m")
+    assert calls == [f"https://x/{name}" for name in names[:10]]
+    assert index["images"]["https://x/10"]["is_flyer"] is None
 
 
 def test_posts_needing_classification_newest_first_without_duplicate_images():
-    index = make_index(shared=ok(None), old_only=ok(None), done=ok(True))
+    legacy = ok(True)
+    del legacy["events"]
+    index = make_index(shared=ok(None), old_only=legacy, done=ok(True))
     rows = [
         {"tweet_url": "old", "created_at": "2026-01-01", "source_media_image_urls": "https://x/shared | https://x/old_only"},
         {"tweet_url": "new", "created_at": "2026-02-01", "source_media_image_urls": "https://x/shared | https://x/done"},
@@ -147,11 +233,11 @@ def test_update_classifications_stops_after_consecutive_failures(monkeypatch):
     ]
     calls = []
 
-    def fake_classify(row, urls, *args):
-        calls.append(row["tweet_url"])
+    def fake_classify(urls, *args):
+        calls.append(urls[0].rsplit("/", 1)[-1])
         if len(calls) == 1:
-            return {urls[0]: True}
-        raise RuntimeError("Azure OpenAI API error 429")
+            return {urls[0]: {"is_flyer": True, "events": []}}
+        return {urls[0]: None}
 
     monkeypatch.setattr(update_flyer_index, "classify_post", fake_classify)
     stats = update_classifications(rows, index, limit=10, api_key="k", api_version="v", model="m")
@@ -159,3 +245,101 @@ def test_update_classifications_stops_after_consecutive_failures(monkeypatch):
     assert stats["classified_posts"] == 1 and stats["failed_posts"] == 3
     assert index["images"]["https://x/img0"]["is_flyer"] is True
     assert index["images"]["https://x/img4"]["is_flyer"] is None
+
+
+def test_verified_records_use_only_flyer_details_and_keep_tour_venues_separate():
+    event = {"event_name": "Tour", "start_date": "2026-09-11", "venue_name": "Gifu", "start_time": "19:00"}
+    legacy = ok(True)
+    del legacy["events"]
+    index = make_index(
+        legacy=legacy,
+        tour=ok(True) | {"events": [
+            event,
+            event | {"start_date": "2020-11-06", "venue_name": "Tokyo"},
+            event | {"event_name": "Uncertain", "venue_name": ""},
+        ]},
+        extra=ok(True) | {"events": [event | {"start_time": "17:00"}]},
+        candidate=ok(True) | {"events": [event | {"event_name": "Not approved"}]},
+    )
+    rows = [
+        {
+            "tweet_url": "old",
+            "source_media_image_urls": "https://x/legacy",
+            "event_name": "Unverified",
+            "venue_name": "Guessed venue",
+            "start_date": "2026-09-01",
+        },
+        {
+            "tweet_url": "flyer",
+            "source_quoted_media_image_urls": "https://x/tour",
+            "organization": "Guessed organizer",
+            "end_date": "2026-11-08",
+            "source_text": "Guessed details",
+        },
+        {"tweet_url": "second", "source_media_image_urls": "https://x/extra"},
+        {"tweet_url": "candidate", "source_media_image_urls": "https://x/candidate"},
+    ]
+    assert build_verified_flyer_records(rows, index, {}, approvals={})[0] == []
+    approvals = {
+        "https://x/tour": [event, event | {"start_date": "2026-11-06", "venue_name": "Tokyo"}],
+        "https://x/extra": [event | {"start_time": "17:00"}],
+    }
+    records, stats = build_verified_flyer_records(rows, index, {}, approvals=approvals)
+    assert stats["pending_images"] == 1
+    assert stats["unreviewed_images"] == 1
+    assert len({record["event_id"] for record in records}) == 2
+    facts = {record["venue_name"]: record for record in records}
+    assert set(facts) == {"Gifu", "Tokyo"}
+    assert facts["Gifu"]["start_date"] == "2026-09-11"
+    assert facts["Gifu"]["start_time"] == ""
+    assert facts["Gifu"]["source_tweet_count"] == 2
+    assert facts["Tokyo"]["start_date"] == "2026-11-06"
+    assert facts["Tokyo"]["start_time"] == "19:00"
+    assert all(not record["organization"] and not record["end_date"] for record in records)
+
+
+def test_approval_file_validates_transcribed_values(tmp_path):
+    path = tmp_path / "approvals.json"
+    url = "https://pbs.twimg.com/media/a.jpg"
+    event = {"event_name": "Verified", "start_date": "2026-07-01", "venue_name": "Hall"}
+    path.write_text(json.dumps({"images": {url: [event]}}), encoding="utf-8")
+    assert load_flyer_approvals(path)[url][0]["venue_name"] == "Hall"
+    path.write_text(json.dumps({"images": {url: [event | {"start_time": "25:00"}]}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="#1"):
+        load_flyer_approvals(path)
+
+
+def test_public_schedule_and_x_dry_run_exclude_legacy_and_invalid_records(tmp_path, monkeypatch):
+    events_csv = tmp_path / "events.csv"
+    public_json = tmp_path / "schedule.json"
+    posted_csv = tmp_path / "posted.csv"
+    future = {
+        "event_name": "Verified", "venue_name": "Hall",
+        "start_date": "2099-12-01", "flyer_verified": "true", "event_id": "verified",
+        "flyer_image_urls": "https://x/image",
+    }
+    write_csv([
+        future,
+        future | {"event_id": "legacy", "flyer_verified": "", "manual_publish_status": "published"},
+        future | {"event_id": "invalid", "venue_name": "", "manual_publish_status": "published"},
+        future | {"event_id": "renamed", "source_tweet_urls": "https://x.com/a/status/1 | https://x.com/a/status/2"},
+    ], events_csv)
+    with posted_csv.open("w", encoding="utf-8-sig", newline="") as handle:
+        csv.DictWriter(handle, fieldnames=["event_id", "source_tweet_url"]).writeheader()
+        csv.DictWriter(handle, fieldnames=["event_id", "source_tweet_url"]).writerow({
+            "event_id": "old-id", "source_tweet_url": "https://x.com/a/status/2",
+        })
+    monkeypatch.setattr(sys, "argv", [
+        "build_schedule_list", "--events-csv", str(events_csv), "--output-json", str(public_json),
+        "--pages-json", str(public_json), "--output-csv", str(tmp_path / "schedule.csv"),
+    ])
+    assert build_schedule_list.main() == 0
+    assert {item["event_id"] for item in json.loads(public_json.read_text(encoding="utf-8"))["items"]} == {"verified", "renamed"}
+    ids = []
+    monkeypatch.setattr(post_new_events_to_x, "load_dotenv", lambda _: None)
+    monkeypatch.setattr(post_new_events_to_x, "run_dry", lambda rows, *_: ids.extend(row["event_id"] for row in rows) or 0)
+    monkeypatch.setattr(sys, "argv", [
+        "post_new_events_to_x", "--events-csv", str(events_csv), "--posted-log-csv", str(posted_csv), "--dry-run",
+    ])
+    assert post_new_events_to_x.main() == 0
+    assert ids == ["verified"]
