@@ -19,6 +19,7 @@ from flyer_index import (
     ROW_PENDING,
     compute_dhash,
     hash_distance,
+    independently_verified_events,
     load_flyer_approvals,
     row_flyer_status,
     select_flyer_rows,
@@ -355,6 +356,19 @@ def test_automatic_records_require_agreement_and_manual_review_takes_priority():
     before, _ = build_verified_flyer_records([later], index, {}, approvals=manual)
     after, _ = build_verified_flyer_records([*rows, later], index, {}, approvals=manual)
     assert next(r["event_id"] for r in after if r["flyer_verified"] == "true") == before[0]["event_id"]
+
+
+def test_automatic_verification_accepts_title_prefix_only_with_same_date_and_venue():
+    sol = {"event_name": "「イル・トロヴァトーレ」", "start_date": "2099-10-18", "venue_name": "Hall"}
+    entry = ok(True) | {
+        "classification_model": "sol",
+        "events": [sol, sol | {"event_name": "Op"}, sol | {"start_date": "2099-10-19"}],
+        "independent_review": {"model": "terra", "events": [sol | {"event_name": "ヴェルディ／歌劇「イル・トロヴァトーレ」"}]},
+    }
+    assert [e["event_name"] for e in independently_verified_events(entry)] == ["「イル・トロヴァトーレ」"]
+    entry["independent_review"]["events"] = [sol | {"event_name": "Op Gala"}]
+    entry["events"] = [sol | {"event_name": "Op"}]
+    assert independently_verified_events(entry) == []
 
 
 def test_public_schedule_and_x_dry_run_exclude_legacy_and_invalid_records(tmp_path, monkeypatch):

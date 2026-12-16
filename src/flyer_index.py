@@ -157,14 +157,25 @@ def independently_verified_events(entry: dict[str, Any] | None) -> list[dict[str
     candidates, checks = entry.get("events"), review.get("events")
     if not isinstance(candidates, list) or not isinstance(checks, list):
         return []
-    by_key: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
+    by_slot: dict[tuple[str, str, str], list[tuple[str, dict[str, str]]]] = {}
     for raw in checks:
         if (event := normalize_flyer_event(raw)) is not None:
-            by_key.setdefault(flyer_event_key(event), []).append(event)
+            name, *slot = flyer_event_key(event)
+            by_slot.setdefault(tuple(slot), []).append((name, event))
     verified = []
     for raw in candidates:
         event = normalize_flyer_event(raw)
-        if event is None or not (matches := by_key.get(flyer_event_key(event))):
+        if event is None:
+            continue
+        name, *slot = flyer_event_key(event)
+        # 「ヴェルディ／歌劇「…」」のような前置きの差は、会場・日付が同じなら同一公演とみなす
+        matches = [
+            check for check_name, check in by_slot.get(tuple(slot), [])
+            if check_name == name or (
+                min(len(check_name), len(name)) >= 3 and (check_name in name or name in check_name)
+            )
+        ]
+        if not matches:
             continue
         time_matches = [match for match in matches if match["start_time"] == event["start_time"]]
         for field in ("organization", "location", "start_time", "category"):
