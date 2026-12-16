@@ -11,7 +11,7 @@ import re
 import secrets
 import sys
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib import error, parse, request
@@ -32,6 +32,7 @@ DEFAULT_HASHTAG = ""
 DEFAULT_HEADER = "北陸＋αの演劇スケジュールに新しい公演が追加されましたジョキャ！"
 URL_LENGTH = 23
 MAX_TWEET_LENGTH = 280
+JST = timezone(timedelta(hours=9))
 
 
 class DuplicateTweetContentError(RuntimeError):
@@ -71,6 +72,22 @@ def load_posted_event_ids(path: Path) -> set[str]:
         if event_id:
             posted_ids.add(event_id)
     return posted_ids
+
+
+def has_posted_on_jst_date(posted_rows: list[dict[str, str]], day: date) -> bool:
+    """day（日本時間）に実際にXへ投稿済みなら True。重複扱いで記録だけした行は数えない。"""
+    for row in posted_rows:
+        if not (row.get("posted_tweet_id") or "").strip():
+            continue
+        try:
+            posted_at = datetime.fromisoformat((row.get("posted_at") or "").strip())
+        except ValueError:
+            continue
+        if posted_at.tzinfo is None:
+            posted_at = posted_at.replace(tzinfo=timezone.utc)
+        if posted_at.astimezone(JST).date() == day:
+            return True
+    return False
 
 
 def load_allowed_event_ids(path: Path) -> set[str]:
@@ -559,6 +576,10 @@ def main() -> int:
 
     if not candidates:
         print("投稿対象の新規公演はありません")
+        return 0
+
+    if has_posted_on_jst_date(posted_rows, datetime.now(JST).date()):
+        print(f"本日（日本時間）は投稿済みのため、{len(candidates)} 件は翌日以降のまとめ投稿に回します")
         return 0
 
     try:

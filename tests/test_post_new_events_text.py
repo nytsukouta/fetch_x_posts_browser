@@ -9,8 +9,10 @@ from post_new_events_to_x import (
     build_schedule_batch_url,
     build_summary_post_text,
     count_tweet_length,
+    has_posted_on_jst_date,
     post_candidates,
 )
+from datetime import date
 
 
 SITE_URL = "https://example.github.io/repo/"
@@ -178,3 +180,14 @@ def test_append_post_log_is_idempotent_and_keeps_utf8_bom(tmp_path):
         rows = list(csv.DictReader(handle))
     assert len(rows) == 1
     assert rows[0]["posted_tweet_id"] == "tweet-2"
+
+
+def test_daily_limit_uses_jst_day_and_ignores_duplicate_only_logs():
+    # 2099-12-01 15:30Z は日本時間 12/02 00:30
+    rows = [
+        {"posted_at": "2099-12-01T15:30:00+00:00", "posted_tweet_id": "1"},
+        {"posted_at": "2099-12-03T01:00:00+00:00", "posted_tweet_id": ""},
+    ]
+    assert has_posted_on_jst_date(rows, date(2099, 12, 2))
+    assert not has_posted_on_jst_date(rows, date(2099, 12, 1))
+    assert not has_posted_on_jst_date(rows, date(2099, 12, 3))

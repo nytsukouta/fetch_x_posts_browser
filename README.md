@@ -202,7 +202,7 @@ tracked な `config/` や `docs/` を汚さずにローカル確認したい場�
 
 補足:
 
-- 投稿対象は `data/output/event_cumulative.csv` のうち、投稿済み記録 `data/output/posted_events.csv` に存在しない upcoming 公演です。同じ実行で複数件ある場合は、公演名の一覧と `events` URL をまとめた1件の投稿にします。Actions の定期実行は1日1回なので、X投稿も1日最大1件です
+- 投稿対象は `data/output/event_cumulative.csv` のうち、投稿済み記録 `data/output/posted_events.csv` に存在しない upcoming 公演です。同じ実行で複数件ある場合は、公演名の一覧と `events` URL をまとめた1件の投稿にします。日本時間で同じ日にすでに投稿済みの場合は、手動実行（live）でも投稿せず、未投稿の公演は翌日以降のまとめ投稿に回します。そのためX投稿は1日最大1件です
 - X 投稿候補は schedule 掲載候補と同じ基準を使います。共通ゲートに加えて、劇場除外と演劇シグナル判定も通ったものだけを投稿します
 - 1件だけの場合の投稿文面は、公演名と個別の `event` URL で公開中の schedule ページへ誘導する形式です
 - ハッシュタグは通常の投稿では付けません。必要な場合だけ `--hashtag` または `--post-hashtag` で明示的に指定できます
