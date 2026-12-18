@@ -430,6 +430,15 @@ function openEventDialog(eventId) {
   setText(".event-dialog-org", item.organization_name);
   setText(".event-dialog-venue", item.venue_name);
   setText(".event-dialog-location", normalizeLocation(item.normalized_location));
+  const organizationLocation = String(item.organization_location || "").trim();
+  const organizationLocationRow = dialog.querySelector(".event-dialog-org-location-row");
+  if (organizationLocationRow) {
+    organizationLocationRow.hidden = !organizationLocation;
+    const organizationLocationValue = organizationLocationRow.querySelector(".event-dialog-org-location");
+    if (organizationLocationValue) {
+      organizationLocationValue.textContent = organizationLocation ? normalizeLocation(organizationLocation) : "";
+    }
+  }
 
   if (hasOfficialReference(item)) {
     setLink(".primary-link", item.official_reference_url, buildReferenceCta(item.official_reference_type));

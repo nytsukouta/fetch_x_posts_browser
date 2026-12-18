@@ -280,6 +280,7 @@ def build_schedule_rows(
             "official_reference_url": reference_url,
             "official_reference_type": reference_source,
             "normalized_location": (event_row.get("normalized_location") or "").strip(),
+            "organization_location": (organization_row.get("location") or "").strip() if organization_row else "",
             "source_tweet_url": (event_row.get("tweet_url") or "").strip(),
             "flyer_image_url": choose_flyer_image_url(event_row) if verified else "",
             "_priority": schedule_row_priority(event_row, reference_url, date_range),
@@ -429,6 +430,7 @@ def write_csv(rows: list[dict[str, Any]], output_path: Path) -> None:
         "official_reference_url",
         "official_reference_type",
         "normalized_location",
+        "organization_location",
         "source_tweet_url",
         "flyer_image_url",
     ]

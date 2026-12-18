@@ -21,6 +21,7 @@
       "official_reference_url": "https://...",     // マスター優先, 無ければ投稿者プロフィール
       "official_reference_type": "organization_official_website", // 手動補正時は manual_reference_url
       "normalized_location": "石川県金沢市 / 石川県", // 詳細表示・検索用
+      "organization_location": "石川県金沢市",     // 劇団マスターの拠点。公演地域の代替には使わない
       "source_tweet_url": "https://x.com/.../status/...",
       "flyer_image_url": "https://pbs.twimg.com/media/....jpg", // 確認済みチラシ画像（X の配信 URL をそのまま参照）。無ければ空
       "prefecture": "石川県"                       // 都道府県フィルター用。判定不能なら空
@@ -33,6 +34,7 @@
 - `event_id` はファイル内一意
 - `items` は `performance_schedule` 昇順
 - `normalized_location` は詳細地域を保持し、`prefecture` はフィルター用の派生値
+- `organization_location` は劇団マスターの拠点情報であり、公演会場の所在地や `prefecture` の補完には使わない
 - 公演名・西暦を含む日付・会場を原画像で確認した公演だけを含む。手動承認、またはSolとTerraによる独立した読み取りが一致した公演が対象。Solの候補だけでは掲載しない。任意項目は確認できなければ空欄
 - `manual_publish_status` が `excluded` の公演は除外する。手動補正でチラシ確認を省略したり、確認済みの情報を上書きしたりはできない
 - `flyer_image_url` は `https://pbs.twimg.com/media/` の画像だけを入れる。画像は複製・保存せず、画面では縮小版（`name=small`）を表示して元投稿へリンクする

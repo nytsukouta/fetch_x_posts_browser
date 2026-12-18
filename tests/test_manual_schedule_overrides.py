@@ -76,6 +76,7 @@ def test_organization_display_name_resolves_master_id():
                 "organization_id": "org-a",
                 "organization_name": "表示用劇団A",
                 "organization_name_normalized": "劇団A",
+                "location": "岐阜県岐阜市",
                 "official_website": "https://example.com/a",
             }
         ],
@@ -85,7 +86,30 @@ def test_organization_display_name_resolves_master_id():
     rows = build_schedule_rows([_event(organization="表示用劇団A")], organization_index, {})
 
     assert rows[0]["organization_id"] == "org-a"
+    assert rows[0]["organization_location"] == "岐阜県岐阜市"
+    assert rows[0]["normalized_location"] == "石川県金沢市 / 石川県"
     assert rows[0]["official_reference_url"] == "https://example.com/a"
+
+
+def test_organization_location_does_not_fill_missing_event_location():
+    organization_index = index_master(
+        [
+            {
+                "organization_id": "org-a",
+                "organization_name": "劇団A",
+                "organization_name_normalized": "劇団A",
+                "location": "岐阜県岐阜市",
+            }
+        ],
+        "organization_name_normalized",
+    )
+
+    rows = build_schedule_rows([_event(normalized_location="")], organization_index, {})
+    payload = build_json_payload(rows, generated_at="2026-07-17T12:00:00+09:00")
+
+    assert rows[0]["organization_location"] == "岐阜県岐阜市"
+    assert rows[0]["normalized_location"] == ""
+    assert payload["items"][0]["prefecture"] == ""
 
 
 def test_schedule_json_payload_can_be_serialized_once_for_multiple_outputs():
