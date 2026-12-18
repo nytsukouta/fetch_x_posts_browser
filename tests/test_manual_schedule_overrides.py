@@ -97,3 +97,15 @@ def test_schedule_json_payload_can_be_serialized_once_for_multiple_outputs():
     assert first == second
     assert payload["generated_at"] == "2026-07-17T12:00:00+09:00"
     assert payload["count"] == 1
+
+
+def test_verified_schedule_row_exposes_x_flyer_image_url():
+    flyer_urls = "https://example.com/flyer.jpg | https://pbs.twimg.com/media/FLYER.jpg"
+    verified = _event(flyer_verified="true", flyer_image_urls=flyer_urls)
+    unverified = _event(event_id="event-b", flyer_image_urls=flyer_urls)
+
+    rows = build_schedule_rows([verified, unverified], {}, {})
+    by_id = {row["event_id"]: row for row in rows}
+
+    assert by_id["event-a"]["flyer_image_url"] == "https://pbs.twimg.com/media/FLYER.jpg"
+    assert by_id["event-b"]["flyer_image_url"] == ""

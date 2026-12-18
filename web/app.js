@@ -449,6 +449,7 @@ function openEventDialog(eventId) {
     setLink(".secondary-link", "");
   }
 
+  renderDialogFlyer(dialog, item);
   state.initialEventId = eventId;
   writeFiltersToUrl();
 
@@ -456,6 +457,44 @@ function openEventDialog(eventId) {
     dialog.showModal();
   } else if (!dialog.open) {
     dialog.setAttribute("open", "");
+  }
+}
+
+function renderDialogFlyer(dialog, item) {
+  const link = dialog.querySelector(".event-dialog-flyer");
+  const image = link?.querySelector("img");
+  if (!link || !image) return;
+
+  const thumbnailUrl = buildFlyerThumbnailUrl(item.flyer_image_url);
+  link.hidden = true;
+  image.onload = null;
+  image.onerror = null;
+  image.removeAttribute("src");
+  if (!thumbnailUrl) return;
+
+  link.href = item.source_tweet_url || item.flyer_image_url;
+  link.setAttribute("aria-label", "チラシ画像（元投稿を開く）");
+  image.alt = `${item.event_name || item.organization_name || "公演"}のチラシ`;
+  image.onload = () => {
+    link.hidden = false;
+  };
+  image.onerror = () => {
+    link.hidden = true;
+  };
+  image.src = thumbnailUrl;
+}
+
+function buildFlyerThumbnailUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.hostname !== "pbs.twimg.com" || !url.pathname.startsWith("/media/")) {
+      return "";
+    }
+    url.searchParams.set("name", "small");
+    return url.toString();
+  } catch {
+    return "";
   }
 }
 

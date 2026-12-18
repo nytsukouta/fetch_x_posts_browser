@@ -965,6 +965,29 @@ body::before {
   flex-wrap: wrap;
 }
 
+.event-dialog-flyer {
+  display: block;
+  justify-self: center;
+  max-width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  background: rgba(32, 57, 71, 0.06);
+}
+
+.event-dialog-flyer[hidden] {
+  display: none;
+}
+
+.event-dialog-flyer img {
+  display: block;
+  max-width: 100%;
+  max-height: min(420px, 50vh);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
 .event-dialog-links a {
   display: inline-flex;
   align-items: center;

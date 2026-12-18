@@ -8,10 +8,11 @@ import json
 from pathlib import Path
 import re
 from typing import Any
+from urllib.parse import urlparse
 
 from atomic_io import atomic_open
 from event_candidate_rules import build_date_range, is_schedule_eligible_event
-from flyer_index import has_flyer_verification, verified_flyer_rows
+from flyer_index import has_flyer_verification, split_image_urls, verified_flyer_rows
 from location_normalization import extract_prefecture
 
 
@@ -123,6 +124,15 @@ def normalize_x_url(value: str) -> str:
     if cleaned.startswith("@"):
         cleaned = cleaned[1:]
     return f"https://x.com/{cleaned}"
+
+
+def choose_flyer_image_url(event_row: dict[str, str]) -> str:
+    """公開画面に直接表示するチラシ画像。画像は複製せず X の配信 URL だけを使う。"""
+    for url in split_image_urls(event_row.get("flyer_image_urls")):
+        parsed = urlparse(url)
+        if parsed.scheme == "https" and parsed.hostname == "pbs.twimg.com" and parsed.path.startswith("/media/"):
+            return url
+    return ""
 
 
 def compact_text(value: str) -> str:
@@ -271,6 +281,7 @@ def build_schedule_rows(
             "official_reference_type": reference_source,
             "normalized_location": (event_row.get("normalized_location") or "").strip(),
             "source_tweet_url": (event_row.get("tweet_url") or "").strip(),
+            "flyer_image_url": choose_flyer_image_url(event_row) if verified else "",
             "_priority": schedule_row_priority(event_row, reference_url, date_range),
             "_title_key": normalize_schedule_title_key(event_row),
             "_venue_key": normalize_schedule_venue_key(event_row),
@@ -419,6 +430,7 @@ def write_csv(rows: list[dict[str, Any]], output_path: Path) -> None:
         "official_reference_type",
         "normalized_location",
         "source_tweet_url",
+        "flyer_image_url",
     ]
     with atomic_open(output_path, "w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
