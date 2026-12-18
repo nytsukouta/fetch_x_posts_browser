@@ -9,8 +9,13 @@ const URL_PARAM_KEYS = {
   events: "events",
 };
 
-const VIEW_STORAGE_KEY = "schedule.view";
-const VALID_VIEWS = new Set(["dayGridMonth", "listMonth"]);
+const VIEW_STORAGE_KEY = "schedule.view.v2";
+const VALID_VIEWS = new Set([
+  "dayGridMonth",
+  "listMonth",
+  "multiMonthThreeMonths",
+  "listThreeMonths",
+]);
 const PREFECTURE_PATTERN = /北海道|東京都|京都府|大阪府|(?:青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|滋賀|兵庫|奈良|和歌山|鳥取|島根|岡山|広島|山口|徳島|香川|愛媛|高知|福岡|佐賀|長崎|熊本|大分|宮崎|鹿児島|沖縄)県/g;
 const MUNICIPALITY_PREFECTURES = new Map([
   ["金沢市", "石川県"], ["七尾市", "石川県"], ["白山市", "石川県"],
@@ -134,7 +139,7 @@ function restoreFiltersFromUrl() {
     } catch (_e) { /* ignore */ }
   }
   if (!resolvedView) {
-    resolvedView = isMobileViewport() ? "listMonth" : "dayGridMonth";
+    resolvedView = isMobileViewport() ? "listThreeMonths" : "multiMonthThreeMonths";
   }
   state.initialView = resolvedView;
 }
@@ -247,18 +252,39 @@ function initCalendar() {
     return;
   }
 
+  const isMobile = isMobileViewport();
   const calendar = new FullCalendar.Calendar(elements.calendarRoot, {
     locale: "ja",
-    initialView: state.initialView || "dayGridMonth",
+    initialView: state.initialView || (isMobile ? "listThreeMonths" : "multiMonthThreeMonths"),
     headerToolbar: {
       left: "prev,next today",
       center: "title",
-      right: "dayGridMonth,listMonth",
+      right: isMobile
+        ? "dayGridMonth,listMonth,threeMonthList"
+        : "dayGridMonth,multiMonthThreeMonths,listMonth",
+    },
+    customButtons: {
+      threeMonthList: {
+        text: "3か月リスト",
+        click: () => calendar.changeView("listThreeMonths"),
+      },
     },
     buttonText: {
       today: "今日",
       month: "月",
       list: "リスト",
+    },
+    views: {
+      multiMonthThreeMonths: {
+        type: "multiMonth",
+        duration: { months: 3 },
+        multiMonthMaxColumns: 1,
+        buttonText: "3か月",
+      },
+      listThreeMonths: {
+        type: "list",
+        duration: { months: 3 },
+      },
     },
     height: "auto",
     expandRows: true,
@@ -272,10 +298,16 @@ function initCalendar() {
       const eventId = info.event.id;
       if (eventId) openEventDialog(eventId);
     },
-    viewDidMount: () => {
+    datesSet: () => {
       try {
         window.localStorage.setItem(VIEW_STORAGE_KEY, calendar.view.type);
       } catch (_e) { /* ignore */ }
+      const listButton = elements.calendarRoot.querySelector(".fc-threeMonthList-button");
+      if (listButton) {
+        const isActive = calendar.view.type === "listThreeMonths";
+        listButton.classList.toggle("fc-button-active", isActive);
+        listButton.setAttribute("aria-pressed", String(isActive));
+      }
       writeFiltersToUrl();
     },
   });
