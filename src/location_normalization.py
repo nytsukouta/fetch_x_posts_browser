@@ -42,6 +42,44 @@ MUNICIPALITY_PREFECTURES = {
     "大野市": "福井県",
     "勝山市": "福井県",
     "小浜市": "福井県",
+    "札幌市": "北海道",
+    "盛岡市": "岩手県",
+    "滝沢市": "岩手県",
+    "仙台市": "宮城県",
+    "足利市": "栃木県",
+    "東金市": "千葉県",
+    "横浜市": "神奈川県",
+    "名古屋市": "愛知県",
+    "大垣市": "岐阜県",
+    "鈴鹿市": "三重県",
+    "伊勢市": "三重県",
+    "松江市": "島根県",
+    "浜田市": "島根県",
+    "倉敷市": "岡山県",
+    "福山市": "広島県",
+    "尾道市": "広島県",
+    "宇部市": "山口県",
+    "高松市": "香川県",
+    "坂出市": "香川県",
+    "松山市": "愛媛県",
+    "東温市": "愛媛県",
+    "八幡浜市": "愛媛県",
+}
+
+# 「市」を省いて書かれることが多く、他地域の地名と紛れにくい都市名だけを登録する。
+CITY_SHORT_NAME_PREFECTURES = {
+    "札幌": "北海道",
+    "盛岡": "岩手県",
+    "仙台": "宮城県",
+    "金沢": "石川県",
+    "名古屋": "愛知県",
+}
+
+# 「富山」「岐阜」のように都府県の接尾辞を省いた表記。北海道は正式名と同じなので含めない。
+PREFECTURE_SHORT_NAMES = {
+    prefecture[:-1]: prefecture
+    for prefecture in PREFECTURES
+    if prefecture != "北海道"
 }
 
 
@@ -57,11 +95,23 @@ def extract_prefecture(value: Any) -> str:
     if len(explicit_matches) > 1:
         return ""
 
-    inferred_matches = {
+    municipality_matches = {
         prefecture
         for municipality, prefecture in MUNICIPALITY_PREFECTURES.items()
         if municipality in text
     }
-    if len(inferred_matches) == 1:
-        return next(iter(inferred_matches))
+    if len(municipality_matches) == 1:
+        return next(iter(municipality_matches))
+    if len(municipality_matches) > 1:
+        return ""
+
+    # 略称は「見奈良」のような地名にも部分一致するため、正式な市名で決まらない場合だけ使う。
+    short_name_matches = {
+        prefecture
+        for mapping in (CITY_SHORT_NAME_PREFECTURES, PREFECTURE_SHORT_NAMES)
+        for name, prefecture in mapping.items()
+        if name in text
+    }
+    if len(short_name_matches) == 1:
+        return next(iter(short_name_matches))
     return ""

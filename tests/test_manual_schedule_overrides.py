@@ -112,6 +112,31 @@ def test_organization_location_does_not_fill_missing_event_location():
     assert payload["items"][0]["prefecture"] == ""
 
 
+def test_venue_master_location_fills_missing_event_prefecture():
+    venue_index = index_master(
+        [
+            {"venue_name": "にぎわいの里ののいち カミーノ", "location": "石川県野々市市本町二丁目1番20号"},
+            {"venue_name": "金沢市民芸術村", "location": "石川県金沢市大和町1-1"},
+        ],
+        "venue_name_normalized",
+    )
+    events = [
+        _event(event_id="partial", event_name="公演P", organization="劇団P", venue_name="ののいちカミーノ", normalized_venue_name="ののいちカミーノ", normalized_location=""),
+        _event(event_id="event-first", event_name="公演E", organization="劇団E", venue_name="金沢市民芸術村 PIT2", normalized_venue_name="金沢市民芸術村 PIT2", normalized_location="富山"),
+        _event(event_id="unknown", event_name="公演U", organization="劇団U", venue_name="桐の間", normalized_venue_name="桐の間", normalized_location=""),
+    ]
+
+    payload = build_json_payload(build_schedule_rows(events, {}, venue_index), generated_at="2026-07-17T12:00:00+09:00")
+    items = {item["event_id"]: item for item in payload["items"]}
+
+    assert items["partial"]["venue_location"] == "石川県野々市市本町二丁目1番20号"
+    assert items["partial"]["normalized_location"] == ""
+    assert items["partial"]["prefecture"] == "石川県"
+    assert items["event-first"]["prefecture"] == "富山県"
+    assert items["unknown"]["venue_location"] == ""
+    assert items["unknown"]["prefecture"] == ""
+
+
 def test_schedule_json_payload_can_be_serialized_once_for_multiple_outputs():
     rows = build_schedule_rows([_event()], {}, {})
     payload = build_json_payload(rows, generated_at="2026-07-17T12:00:00+09:00")

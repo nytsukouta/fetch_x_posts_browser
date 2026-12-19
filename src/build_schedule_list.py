@@ -85,6 +85,28 @@ def lookup_master(index: dict[str, dict[str, str]], value: str) -> dict[str, str
     return index.get(cleaned) or index.get(compact_text(cleaned))
 
 
+def lookup_venue_master_for_location(index: dict[str, dict[str, str]], value: str) -> dict[str, str] | None:
+    """所在地補完用に会場マスターを引く。部分一致は候補が1会場に絞れる場合だけ採用する。"""
+    exact = lookup_master(index, value)
+    if exact:
+        return exact
+
+    compact_value = compact_text(value)
+    if len(compact_value) < 4:
+        return None
+
+    matches: dict[int, dict[str, str]] = {}
+    for row in index.values():
+        compact_name = compact_text(row.get("venue_name") or "")
+        if len(compact_name) < 4:
+            continue
+        if compact_name in compact_value or compact_value in compact_name:
+            matches[id(row)] = row
+    if len(matches) == 1:
+        return next(iter(matches.values()))
+    return None
+
+
 def choose_reference_url(
     event_row: dict[str, str],
     organization_row: dict[str, str] | None,
@@ -269,6 +291,7 @@ def build_schedule_rows(
         organization_row = lookup_master(organization_index, organization_name)
         venue_row = lookup_master(venue_index, venue_name)
         reference_url, reference_source = choose_reference_url(event_row, organization_row, venue_row)
+        location_venue_row = lookup_venue_master_for_location(venue_index, venue_name)
 
         candidate_row = {
             "event_id": event_id,
@@ -281,6 +304,7 @@ def build_schedule_rows(
             "official_reference_type": reference_source,
             "normalized_location": (event_row.get("normalized_location") or "").strip(),
             "organization_location": (organization_row.get("location") or "").strip() if organization_row else "",
+            "venue_location": (location_venue_row.get("location") or "").strip() if location_venue_row else "",
             "source_tweet_url": (event_row.get("tweet_url") or "").strip(),
             "flyer_image_url": choose_flyer_image_url(event_row) if verified else "",
             "_priority": schedule_row_priority(event_row, reference_url, date_range),
@@ -431,6 +455,7 @@ def write_csv(rows: list[dict[str, Any]], output_path: Path) -> None:
         "official_reference_type",
         "normalized_location",
         "organization_location",
+        "venue_location",
         "source_tweet_url",
         "flyer_image_url",
     ]
@@ -444,7 +469,10 @@ def build_json_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     json_rows: list[dict[str, Any]] = []
     for row in rows:
         json_row = dict(row)
-        json_row["prefecture"] = extract_prefecture(row.get("normalized_location"))
+        # 公演の地域を優先し、判定できない場合だけ会場マスターの所在地で補う。劇団の拠点は使わない。
+        json_row["prefecture"] = extract_prefecture(row.get("normalized_location")) or extract_prefecture(
+            row.get("venue_location")
+        )
         json_rows.append(json_row)
     return json_rows
 

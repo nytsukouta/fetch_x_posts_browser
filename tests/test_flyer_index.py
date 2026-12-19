@@ -371,6 +371,32 @@ def test_automatic_verification_accepts_title_prefix_only_with_same_date_and_ven
     assert independently_verified_events(entry) == []
 
 
+def test_independent_verification_keeps_equivalent_location_formatting_only():
+    event = {
+        "event_name": "Play",
+        "start_date": "2099-12-01",
+        "venue_name": "Hall",
+        "location": "〒730-0812　広島県広島市中区加古町4-17",
+    }
+    entry = ok(True) | {
+        "classification_model": "sol",
+        "events": [event],
+        "independent_review": {
+            "model": "terra",
+            "events": [event | {"location": "〒730-0812 広島県広島市中区加古町4-17"}],
+        },
+    }
+
+    verified = independently_verified_events(entry)
+    assert len(verified) == 1
+    assert verified[0]["location"] == event["location"]
+
+    entry["independent_review"]["events"] = [event | {"location": "石川県金沢市"}]
+    verified = independently_verified_events(entry)
+    assert len(verified) == 1
+    assert verified[0]["location"] == ""
+
+
 def test_public_schedule_and_x_dry_run_exclude_legacy_and_invalid_records(tmp_path, monkeypatch):
     events_csv = tmp_path / "events.csv"
     public_json = tmp_path / "schedule.json"

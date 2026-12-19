@@ -144,6 +144,10 @@ def flyer_event_key(event: dict[str, str]) -> tuple[str, str, str, str]:
     )
 
 
+def normalize_flyer_location(value: str) -> str:
+    return "".join(unicodedata.normalize("NFKC", value).split())
+
+
 def independently_verified_events(entry: dict[str, Any] | None) -> list[dict[str, str]]:
     if not entry or entry.get("status") != STATUS_OK or entry.get("is_flyer") is not True:
         return []
@@ -179,7 +183,15 @@ def independently_verified_events(entry: dict[str, Any] | None) -> list[dict[str
             continue
         time_matches = [match for match in matches if match["start_time"] == event["start_time"]]
         for field in ("organization", "location", "start_time", "category"):
-            if not any(match[field] == event[field] for match in (time_matches or matches)):
+            candidates = time_matches or matches
+            if field == "location":
+                agrees = any(
+                    normalize_flyer_location(match[field]) == normalize_flyer_location(event[field])
+                    for match in candidates
+                )
+            else:
+                agrees = any(match[field] == event[field] for match in candidates)
+            if not agrees:
                 event[field] = ""
         verified.append(event)
     return verified
