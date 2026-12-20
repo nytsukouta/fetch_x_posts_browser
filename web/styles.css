@@ -1003,8 +1003,50 @@ body::before {
   transform: translateY(-1px);
 }
 
-.event-dialog-links a[hidden] {
+.event-dialog-links a[hidden],
+.event-dialog-details > div[hidden] {
   display: none;
+}
+
+.event-dialog-share {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--card-border);
+}
+
+.event-dialog-share a,
+.event-dialog-share button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--deep);
+  font: inherit;
+  font-size: 0.9rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.event-dialog-share a:hover,
+.event-dialog-share button:hover {
+  background: var(--accent-soft);
+}
+
+.site-footer {
+  margin: 28px 0 8px;
+  color: var(--text-sub);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.site-footer a {
+  color: var(--accent);
 }
 
 @media (max-width: 760px) {

@@ -10,6 +10,8 @@ const URL_PARAM_KEYS = {
 };
 
 const VIEW_STORAGE_KEY = "schedule.view.v2";
+const VALID_SCOPES = new Set(["upcoming", "weekend", "week", "all"]);
+const SITE_NAME = "地方演劇スケジュール";
 const VALID_VIEWS = new Set([
   "dayGridMonth",
   "listMonth",
@@ -74,10 +76,10 @@ async function main() {
       state.initialEventId,
       ...state.initialEventIds,
     ].filter(Boolean);
-    if (requestedEventIds.length && elements.dateScopeFilter.value === "upcoming") {
+    if (requestedEventIds.length && elements.dateScopeFilter.value !== "all") {
       const hasPastTarget = requestedEventIds.some((eventId) => {
         const target = state.itemById.get(eventId);
-        return target && !isUpcomingSchedule(target.performance_schedule);
+        return target && !matchesDateScope(target.performance_schedule, elements.dateScopeFilter.value);
       });
       if (hasPastTarget) {
         elements.dateScopeFilter.value = "all";
@@ -85,6 +87,7 @@ async function main() {
     }
 
     populateLocations(state.allItems);
+    renderStructuredData(state.allItems);
     initCalendar();
     applyFilters();
     focusInitialEvent();
@@ -100,6 +103,10 @@ function bindEvents() {
   elements.locationFilter.addEventListener("change", applyFilters);
   if (elements.clearFiltersButton) {
     elements.clearFiltersButton.addEventListener("click", clearFilters);
+  }
+  const copyButton = elements.dialog?.querySelector(".share-copy-button");
+  if (copyButton) {
+    copyButton.addEventListener("click", () => copyShareUrl(copyButton));
   }
   if (elements.dialog) {
     elements.dialog.addEventListener("close", () => {
@@ -124,7 +131,7 @@ function restoreFiltersFromUrl() {
   const eventIds = params.getAll(URL_PARAM_KEYS.events).map((value) => value.trim()).filter(Boolean);
 
   if (search) elements.searchInput.value = search;
-  if (scope === "all" || scope === "upcoming") elements.dateScopeFilter.value = scope;
+  if (scope && VALID_SCOPES.has(scope)) elements.dateScopeFilter.value = scope;
   state.pendingLocation = location || "";
   state.initialEventId = (eventId || "").trim();
   state.initialEventIds = [...new Set(eventIds)];
@@ -199,7 +206,7 @@ function getFilteredItems() {
     if (state.initialEventIds.length && !state.initialEventIds.includes(item.event_id)) {
       return false;
     }
-    if (scope === "upcoming" && !isUpcomingSchedule(item.performance_schedule)) {
+    if (!matchesDateScope(item.performance_schedule, scope)) {
       return false;
     }
     if (location && getItemPrefecture(item) !== location) {
@@ -225,7 +232,7 @@ function getFilteredItems() {
 function applyFilters() {
   const items = getFilteredItems();
   const totalScope = state.allItems.filter((item) =>
-    elements.dateScopeFilter.value === "upcoming" ? isUpcomingSchedule(item.performance_schedule) : true,
+    matchesDateScope(item.performance_schedule, elements.dateScopeFilter.value),
   );
 
   refreshCalendarEvents(items);
@@ -491,6 +498,7 @@ function openEventDialog(eventId) {
   }
 
   renderDialogFlyer(dialog, item);
+  renderDialogShare(dialog, item);
   state.initialEventId = eventId;
   writeFiltersToUrl();
 
@@ -679,6 +687,121 @@ function isUpcomingSchedule(schedule) {
   ].join("-");
 
   return last >= todayKey;
+}
+
+function toDateKey(date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function getScheduleBounds(schedule) {
+  const matches = [...String(schedule || "").matchAll(/(\d{4}-\d{2}-\d{2})/g)].map((match) => match[1]).sort();
+  if (!matches.length) return null;
+  return { start: matches[0], end: matches[matches.length - 1] };
+}
+
+// 今週末は土日（当日が土日ならその週末）、7日以内は今日から6日後まで。公演期間と重なれば表示する。
+function getDateScopeWindow(scope, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (scope === "week") {
+    const end = new Date(today);
+    end.setDate(end.getDate() + 6);
+    return { start: toDateKey(today), end: toDateKey(end) };
+  }
+  if (scope === "weekend") {
+    const day = today.getDay();
+    const start = new Date(today);
+    if (day !== 0 && day !== 6) start.setDate(start.getDate() + (6 - day));
+    const end = new Date(start);
+    if (start.getDay() === 6) end.setDate(end.getDate() + 1);
+    return { start: toDateKey(start), end: toDateKey(end) };
+  }
+  return null;
+}
+
+function matchesDateScope(schedule, scope) {
+  if (scope === "all") return true;
+  if (scope === "upcoming" || !VALID_SCOPES.has(scope)) return isUpcomingSchedule(schedule);
+  const bounds = getScheduleBounds(schedule);
+  const range = getDateScopeWindow(scope);
+  if (!bounds || !range) return false;
+  return bounds.start <= range.end && bounds.end >= range.start;
+}
+
+function buildEventShareUrl(eventId) {
+  const params = new URLSearchParams({ [URL_PARAM_KEYS.event]: eventId });
+  return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+}
+
+function renderDialogShare(dialog, item) {
+  const shareUrl = buildEventShareUrl(item.event_id);
+  const title = item.event_name || item.organization_name || "公演";
+  const xLink = dialog.querySelector(".share-x-link");
+  if (xLink) {
+    const text = [title, item.performance_schedule, item.venue_name].filter(Boolean).join(" / ");
+    const params = new URLSearchParams({ text: `${text}\n#${SITE_NAME}`, url: shareUrl });
+    xLink.href = `https://x.com/intent/post?${params.toString()}`;
+  }
+  const copyButton = dialog.querySelector(".share-copy-button");
+  if (copyButton) {
+    copyButton.dataset.url = shareUrl;
+    copyButton.textContent = "リンクをコピー";
+  }
+}
+
+async function copyShareUrl(button) {
+  const url = button.dataset.url;
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = "コピーしました";
+  } catch {
+    window.prompt("このリンクをコピーしてください", url);
+  }
+}
+
+// 検索エンジン向けに今後の公演を schema.org Event として埋め込む。
+function renderStructuredData(items) {
+  const events = items
+    .filter((item) => item.event_name && isUpcomingSchedule(item.performance_schedule))
+    .map((item) => {
+      const bounds = getScheduleBounds(item.performance_schedule);
+      if (!bounds) return null;
+      const address = String(item.venue_location || "").trim() || getItemLocationLabel(item);
+      const event = {
+        "@type": "Event",
+        name: item.event_name,
+        startDate: bounds.start,
+        endDate: bounds.end,
+        eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+        eventStatus: "https://schema.org/EventScheduled",
+        url: buildEventShareUrl(item.event_id),
+        location: {
+          "@type": "Place",
+          name: item.venue_name || address || "未定",
+          address: address || "日本",
+        },
+      };
+      if (item.organization_name) {
+        event.organizer = { "@type": "PerformingGroup", name: item.organization_name };
+        event.performer = { "@type": "PerformingGroup", name: item.organization_name };
+      }
+      if (item.flyer_image_url) event.image = [item.flyer_image_url];
+      return event;
+    })
+    .filter(Boolean);
+
+  let script = document.getElementById("structuredData");
+  if (!script) {
+    script = document.createElement("script");
+    script.type = "application/ld+json";
+    script.id = "structuredData";
+    document.head.append(script);
+  }
+  script.textContent = JSON.stringify({ "@context": "https://schema.org", "@graph": events });
 }
 
 function formatGeneratedAt(value) {

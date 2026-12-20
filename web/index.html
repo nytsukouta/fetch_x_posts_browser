@@ -3,7 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>北陸＋αの演劇スケジュール</title>
+    <title>地方演劇スケジュール｜石川・富山・福井ほか地方の公演情報</title>
+    <meta name="description" content="石川・富山・福井をはじめ、地方で上演される演劇・舞台の公演情報を X の告知から集めてカレンダーで一覧できるサイトです。地域や期間で絞り込めます。" />
+    <link rel="canonical" href="https://nytsukouta.github.io/fetch_x_posts_browser/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="地方演劇スケジュール" />
+    <meta property="og:title" content="地方演劇スケジュール" />
+    <meta property="og:description" content="石川・富山・福井ほか、地方の演劇・舞台公演をカレンダーで一覧。地域・期間で絞り込めます。" />
+    <meta property="og:url" content="https://nytsukouta.github.io/fetch_x_posts_browser/" />
+    <meta property="og:image" content="https://nytsukouta.github.io/fetch_x_posts_browser/og-image.png" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="./styles.css" />
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/locales/ja.global.min.js"></script>
@@ -11,14 +21,14 @@
   <body>
     <div class="page-shell">
       <header class="hero">
-        <p class="hero-kicker">Hokuriku Stage Watch</p>
+        <p class="hero-kicker">Local Stage Watch</p>
         <nav class="page-nav" aria-label="ページ">
           <a class="page-nav-link is-current" href="./index.html">スケジュール</a>
           <a class="page-nav-link" href="./masters.html">劇団・劇場マスター</a>
         </nav>
-        <h1>北陸＋αの演劇スケジュール</h1>
+        <h1>地方演劇スケジュール</h1>
         <p class="hero-copy">
-          X から収集して整形した公演情報を、予定確認しやすい一覧で表示します。
+          石川・富山・福井をはじめ、地方で上演される演劇・舞台の公演情報を X の告知から集め、予定確認しやすい一覧で表示します。
         </p>
         <p class="hero-disclaimer">
           ※ AI による自動収集のため、情報に誤りが含まれることがあります。最新・正確な内容は公式情報でご確認ください。
@@ -44,6 +54,8 @@
           <span>表示期間</span>
           <select id="dateScopeFilter">
             <option value="upcoming">今後のみ</option>
+            <option value="weekend">今週末</option>
+            <option value="week">7日以内</option>
             <option value="all">すべて</option>
           </select>
         </label>
@@ -63,6 +75,14 @@
       <main>
         <div id="calendarRoot" class="calendar-root" aria-live="polite"></div>
       </main>
+
+      <footer class="site-footer">
+        <p>
+          掲載されていない公演や誤りに気づいたら、
+          <a href="https://github.com/nytsukouta/fetch_x_posts_browser/issues/new?template=listing-request.yml" target="_blank" rel="noreferrer">掲載依頼・訂正フォーム</a>
+          からお知らせください。
+        </p>
+      </footer>
     </div>
 
     <dialog id="eventDialog" class="event-dialog" aria-label="公演詳細">
@@ -97,6 +117,10 @@
             <a class="primary-link" target="_blank" rel="noreferrer" hidden>参照先を開く</a>
             <a class="organization-link" hidden>劇団情報を見る</a>
             <a class="secondary-link" target="_blank" rel="noreferrer" hidden>元投稿を見る</a>
+          </div>
+          <div class="event-dialog-share">
+            <a class="share-x-link" target="_blank" rel="noreferrer">X でシェア</a>
+            <button class="share-copy-button" type="button">リンクをコピー</button>
           </div>
         </div>
       </form>

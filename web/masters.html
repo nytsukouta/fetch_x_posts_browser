@@ -3,18 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>北陸の劇団・劇場マスター</title>
+    <title>劇団・劇場マスター｜地方演劇スケジュール</title>
+    <meta name="description" content="地方演劇スケジュールに掲載している劇団と劇場の一覧です。所在地、公式サイト、公式 X を地域別に確認できます。" />
+    <link rel="canonical" href="https://nytsukouta.github.io/fetch_x_posts_browser/masters.html" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="地方演劇スケジュール" />
+    <meta property="og:title" content="劇団・劇場マスター｜地方演劇スケジュール" />
+    <meta property="og:description" content="地方の劇団・劇場の所在地や公式情報を地域別に確認できます。" />
+    <meta property="og:url" content="https://nytsukouta.github.io/fetch_x_posts_browser/masters.html" />
+    <meta property="og:image" content="https://nytsukouta.github.io/fetch_x_posts_browser/og-image.png" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="page-shell">
       <header class="hero">
-        <p class="hero-kicker">Hokuriku Stage Watch</p>
+        <p class="hero-kicker">Local Stage Watch</p>
         <nav class="page-nav" aria-label="ページ">
           <a class="page-nav-link" href="./index.html">スケジュール</a>
           <a class="page-nav-link is-current" href="./masters.html">劇団・劇場マスター</a>
         </nav>
-        <h1>北陸の劇団・劇場マスター</h1>
+        <h1>劇団・劇場マスター</h1>
         <p class="hero-copy">
           手動で整備している劇団マスターと劇場マスターを、そのまま確認しやすい一覧で表示します。
         </p>
@@ -64,6 +74,14 @@
       <main>
         <div id="masterGrid" class="schedule-grid master-grid" aria-live="polite"></div>
       </main>
+
+      <footer class="site-footer">
+        <p>
+          劇団・劇場の追加や情報の訂正は、
+          <a href="https://github.com/nytsukouta/fetch_x_posts_browser/issues/new?template=listing-request.yml" target="_blank" rel="noreferrer">掲載依頼・訂正フォーム</a>
+          からお知らせください。
+        </p>
+      </footer>
     </div>
 
     <template id="masterCardTemplate">

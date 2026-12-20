@@ -1,0 +1,36 @@
+name: 掲載依頼・訂正
+description: 公演・劇団・劇場の掲載依頼や、掲載内容の誤りをお知らせください。
+title: "[掲載依頼・訂正] "
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 種類
+      options:
+        - 公演を掲載してほしい
+        - 掲載内容が間違っている
+        - 劇団・劇場を追加してほしい
+        - 掲載を取り下げてほしい
+        - その他
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: 公演名・劇団名・劇場名
+      placeholder: 例）〇〇劇団 第10回公演「△△」
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: 参照先 URL
+      description: 告知の X 投稿、公式サイトなど、内容を確認できる URL があれば記入してください。
+      placeholder: https://x.com/...
+  - type: textarea
+    id: detail
+    attributes:
+      label: 内容
+      description: 日程・会場・地域など、追加・訂正してほしい内容を記入してください。
+    validations:
+      required: true

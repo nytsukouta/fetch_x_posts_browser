@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://nytsukouta.github.io/fetch_x_posts_browser/sitemap.xml
