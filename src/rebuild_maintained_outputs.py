@@ -17,6 +17,7 @@ from build_schedule_list import (
     DEFAULT_ORGANIZATION_MASTER_CSV,
     DEFAULT_OUTPUT_CSV as DEFAULT_SCHEDULE_CSV,
     DEFAULT_OUTPUT_JSON as DEFAULT_SCHEDULE_JSON,
+    DEFAULT_VENUE_ALIASES_CSV,
     DEFAULT_VENUE_MASTER_CSV,
     build_schedule_rows,
     index_master,
@@ -26,6 +27,7 @@ from build_schedule_list import (
 )
 from flyer_index import verified_flyer_rows
 from manual_event_overrides import apply_manual_event_overrides, load_manual_event_overrides
+from venue_resolution import load_venue_resolver
 
 
 def rebuild_maintained_outputs(
@@ -35,6 +37,7 @@ def rebuild_maintained_outputs(
     effective_csv: Path = DEFAULT_OUTPUT_CSV,
     organization_master_csv: Path = DEFAULT_ORGANIZATION_MASTER_CSV,
     venue_master_csv: Path = DEFAULT_VENUE_MASTER_CSV,
+    venue_aliases_csv: Path = DEFAULT_VENUE_ALIASES_CSV,
     schedule_csv: Path = DEFAULT_SCHEDULE_CSV,
     schedule_json: Path = DEFAULT_SCHEDULE_JSON,
 ) -> dict[str, Any]:
@@ -42,14 +45,21 @@ def rebuild_maintained_outputs(
         raise FileNotFoundError("手動補正前のイベントデータがありません。先にGitHubから同期してください。")
 
     base_records = load_rows(base_csv)
-    override_payload = load_manual_event_overrides(overrides_json)
-    effective_records, stats = apply_manual_event_overrides(base_records, override_payload["overrides"])
+    venue_resolver = load_venue_resolver(venue_master_csv, venue_aliases_csv)
+    override_payload = load_manual_event_overrides(
+        overrides_json,
+        known_venue_ids=venue_resolver.venue_ids,
+    )
+    effective_records, stats = apply_manual_event_overrides(
+        base_records,
+        override_payload["overrides"],
+        known_venue_ids=venue_resolver.venue_ids,
+    )
     write_csv(effective_records, effective_csv)
 
     organization_rows = load_csv_rows(organization_master_csv)
-    venue_rows = load_csv_rows(venue_master_csv)
     organization_index = index_master(organization_rows, "organization_name_normalized")
-    venue_index = index_master(venue_rows, "venue_name_normalized")
+    venue_index = venue_resolver
     verified_rows = verified_flyer_rows(effective_records)
     schedule_rows = build_schedule_rows(verified_rows, organization_index, venue_index)
     write_schedule_csv(schedule_rows, schedule_csv)
@@ -69,6 +79,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--base-csv", default=str(DEFAULT_BASE_OUTPUT_CSV))
     parser.add_argument("--overrides-json", default=str(DEFAULT_MANUAL_OVERRIDES_JSON))
     parser.add_argument("--effective-csv", default=str(DEFAULT_OUTPUT_CSV))
+    parser.add_argument("--venue-master-csv", default=str(DEFAULT_VENUE_MASTER_CSV))
+    parser.add_argument("--venue-aliases-csv", default=str(DEFAULT_VENUE_ALIASES_CSV))
     parser.add_argument("--schedule-csv", default=str(DEFAULT_SCHEDULE_CSV))
     parser.add_argument("--schedule-json", default=str(DEFAULT_SCHEDULE_JSON))
     return parser.parse_args()
@@ -80,6 +92,8 @@ def main() -> int:
         base_csv=Path(args.base_csv),
         overrides_json=Path(args.overrides_json),
         effective_csv=Path(args.effective_csv),
+        venue_master_csv=Path(args.venue_master_csv),
+        venue_aliases_csv=Path(args.venue_aliases_csv),
         schedule_csv=Path(args.schedule_csv),
         schedule_json=Path(args.schedule_json),
     )

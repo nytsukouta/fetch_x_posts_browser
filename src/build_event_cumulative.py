@@ -27,6 +27,12 @@ from flyer_index import (
     row_image_urls,
 )
 from manual_event_overrides import apply_manual_event_overrides, load_manual_event_overrides
+from venue_resolution import (
+    DEFAULT_VENUE_ALIASES_CSV,
+    DEFAULT_VENUE_MASTER_CSV,
+    load_venue_resolver,
+    resolve_event_venue_ids,
+)
 
 # 後方互換: 既存の import 元 (tests など) のため core を再エクスポート
 from event_cumulative_core import (  # noqa: F401
@@ -103,6 +109,7 @@ OUTPUT_FIELDS = [
     "normalized_event_name",
     "organization",
     "venue_name",
+    "venue_id",
     "location",
     "normalized_venue_name",
     "normalized_location",
@@ -149,6 +156,16 @@ def parse_args() -> argparse.Namespace:
         "--organization-master-csv",
         default=str(DEFAULT_ORGANIZATION_MASTER_CSV),
         help="劇団マスターCSVのパス (組織名の正規化に使用)",
+    )
+    parser.add_argument(
+        "--venue-master-csv",
+        default=str(DEFAULT_VENUE_MASTER_CSV),
+        help="会場マスターCSVのパス (venue_id の解決に使用)",
+    )
+    parser.add_argument(
+        "--venue-aliases-csv",
+        default=str(DEFAULT_VENUE_ALIASES_CSV),
+        help="会場名の明示別名CSVのパス",
     )
     parser.add_argument(
         "--flyer-index-json",
@@ -280,13 +297,25 @@ def main() -> int:
     rows = load_rows(Path(args.input_csv))
     master_rows = load_organization_master_rows(Path(args.organization_master_csv))
     name_lookup, _ = build_organization_lookup(master_rows)
+    venue_resolver = load_venue_resolver(
+        Path(args.venue_master_csv),
+        Path(args.venue_aliases_csv),
+    )
     flyer_index = load_flyer_index(Path(args.flyer_index_json))
     approvals = load_flyer_approvals(Path(args.flyer_approvals_json))
     records, flyer_stats = build_verified_flyer_records(rows, flyer_index, name_lookup, approvals=approvals)
+    records = resolve_event_venue_ids(records, venue_resolver)
     write_csv(records, Path(args.base_output_csv))
 
-    override_payload = load_manual_event_overrides(Path(args.manual_overrides_json))
-    effective_records, override_stats = apply_manual_event_overrides(records, override_payload["overrides"])
+    override_payload = load_manual_event_overrides(
+        Path(args.manual_overrides_json),
+        known_venue_ids=venue_resolver.venue_ids,
+    )
+    effective_records, override_stats = apply_manual_event_overrides(
+        records,
+        override_payload["overrides"],
+        known_venue_ids=venue_resolver.venue_ids,
+    )
     write_csv(effective_records, Path(args.output_csv))
 
     print(f"saved event cumulative base: {args.base_output_csv}")

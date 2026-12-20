@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import date, datetime
 from pathlib import Path
 import re
+from collections.abc import Collection
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -22,6 +23,7 @@ EDITABLE_FIELDS = frozenset(
         "normalized_event_name",
         "organization",
         "venue_name",
+        "venue_id",
         "normalized_venue_name",
         "location",
         "normalized_location",
@@ -79,7 +81,10 @@ def _validate_url(field: str, value: str) -> None:
         raise ManualOverrideError(f"{field} は http:// または https:// のURLにしてください")
 
 
-def _validate_override(raw: Any) -> dict[str, Any]:
+def _validate_override(
+    raw: Any,
+    known_venue_ids: Collection[str] | None = None,
+) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ManualOverrideError("override はオブジェクトである必要があります")
 
@@ -103,6 +108,8 @@ def _validate_override(raw: Any) -> dict[str, Any]:
 
     normalized_set: dict[str, str] = {}
     for field, raw_value in raw_set.items():
+        if field == "venue_id" and not isinstance(raw_value, str):
+            raise ManualOverrideError("venue_id は文字列である必要があります")
         if not isinstance(raw_value, (str, bool)):
             raise ManualOverrideError(f"{field} は文字列である必要があります")
         value = str(raw_value).lower() if isinstance(raw_value, bool) else raw_value.strip()
@@ -133,6 +140,15 @@ def _validate_override(raw: Any) -> dict[str, Any]:
             raise ManualOverrideError("manual_publish_status が不正です")
     if "manual_reference_url" in normalized_set:
         _validate_url("manual_reference_url", normalized_set["manual_reference_url"])
+    if (
+        "venue_id" in normalized_set
+        and normalized_set["venue_id"]
+        and known_venue_ids is not None
+        and normalized_set["venue_id"] not in known_venue_ids
+    ):
+        raise ManualOverrideError(
+            f"venue_id が会場マスターにありません: {normalized_set['venue_id']}"
+        )
 
     return {
         "target_event_id": event_id,
@@ -143,7 +159,10 @@ def _validate_override(raw: Any) -> dict[str, Any]:
     }
 
 
-def validate_manual_event_overrides(payload: Any) -> dict[str, Any]:
+def validate_manual_event_overrides(
+    payload: Any,
+    known_venue_ids: Collection[str] | None = None,
+) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ManualOverrideError("補正JSONのトップレベルはオブジェクトである必要があります")
     if payload.get("version") != SCHEMA_VERSION:
@@ -152,7 +171,7 @@ def validate_manual_event_overrides(payload: Any) -> dict[str, Any]:
     if not isinstance(raw_overrides, list):
         raise ManualOverrideError("overrides は配列である必要があります")
 
-    overrides = [_validate_override(raw) for raw in raw_overrides]
+    overrides = [_validate_override(raw, known_venue_ids) for raw in raw_overrides]
     ids = [override["target_event_id"] for override in overrides]
     duplicates = sorted({event_id for event_id in ids if ids.count(event_id) > 1})
     if duplicates:
@@ -160,32 +179,43 @@ def validate_manual_event_overrides(payload: Any) -> dict[str, Any]:
     return {"version": SCHEMA_VERSION, "overrides": overrides}
 
 
-def load_manual_event_overrides(path: Path) -> dict[str, Any]:
+def load_manual_event_overrides(
+    path: Path,
+    known_venue_ids: Collection[str] | None = None,
+) -> dict[str, Any]:
     if not path.exists():
         return empty_override_payload()
     try:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
     except (json.JSONDecodeError, UnicodeError) as exc:
         raise ManualOverrideError("補正JSONを読み込めません") from exc
-    return validate_manual_event_overrides(payload)
+    return validate_manual_event_overrides(payload, known_venue_ids)
 
 
-def write_manual_event_overrides(path: Path, payload: Any) -> dict[str, Any]:
-    validated = validate_manual_event_overrides(payload)
+def write_manual_event_overrides(
+    path: Path,
+    payload: Any,
+    known_venue_ids: Collection[str] | None = None,
+) -> dict[str, Any]:
+    validated = validate_manual_event_overrides(payload, known_venue_ids)
     text = json.dumps(validated, ensure_ascii=False, indent=2) + "\n"
     atomic_write_text(path, text, encoding="utf-8")
     return validated
 
 
-def override_revision(payload: Any) -> str:
-    validated = validate_manual_event_overrides(payload)
+def override_revision(payload: Any, known_venue_ids: Collection[str] | None = None) -> str:
+    validated = validate_manual_event_overrides(payload, known_venue_ids)
     stable = json.dumps(validated, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(stable.encode("utf-8")).hexdigest()
 
 
-def upsert_manual_event_override(payload: Any, override: Any) -> dict[str, Any]:
-    validated = validate_manual_event_overrides(payload)
-    normalized = _validate_override(override)
+def upsert_manual_event_override(
+    payload: Any,
+    override: Any,
+    known_venue_ids: Collection[str] | None = None,
+) -> dict[str, Any]:
+    validated = validate_manual_event_overrides(payload, known_venue_ids)
+    normalized = _validate_override(override, known_venue_ids)
     result = deepcopy(validated)
     replaced = False
     for index, existing in enumerate(result["overrides"]):
@@ -196,11 +226,15 @@ def upsert_manual_event_override(payload: Any, override: Any) -> dict[str, Any]:
     if not replaced:
         result["overrides"].append(normalized)
     result["overrides"].sort(key=lambda item: item["target_event_id"])
-    return validate_manual_event_overrides(result)
+    return validate_manual_event_overrides(result, known_venue_ids)
 
 
-def delete_manual_event_override(payload: Any, target_event_id: str) -> dict[str, Any]:
-    validated = validate_manual_event_overrides(payload)
+def delete_manual_event_override(
+    payload: Any,
+    target_event_id: str,
+    known_venue_ids: Collection[str] | None = None,
+) -> dict[str, Any]:
+    validated = validate_manual_event_overrides(payload, known_venue_ids)
     event_id = target_event_id.strip()
     result = deepcopy(validated)
     result["overrides"] = [
@@ -216,14 +250,18 @@ def unverified_override_fields(record: dict[str, Any], changes: dict[str, str]) 
         key for key, value in changes.items()
         if value != str(record.get(key) or "")
         and not (key == "manual_publish_status" and value in {"excluded", "default"})
+        and key != "venue_id"
     }
 
 
 def apply_manual_event_overrides(
-    records: list[dict[str, Any]], overrides: list[dict[str, Any]]
+    records: list[dict[str, Any]],
+    overrides: list[dict[str, Any]],
+    known_venue_ids: Collection[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     normalized_overrides = validate_manual_event_overrides(
-        {"version": SCHEMA_VERSION, "overrides": overrides}
+        {"version": SCHEMA_VERSION, "overrides": overrides},
+        known_venue_ids,
     )["overrides"]
     effective = [dict(record) for record in records]
     stats: dict[str, Any] = {"applied": 0, "orphan": [], "ambiguous": [], "unverified_changes_ignored": []}

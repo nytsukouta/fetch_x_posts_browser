@@ -31,6 +31,7 @@ from manual_event_overrides import (
     write_manual_event_overrides,
 )
 from rebuild_maintained_outputs import rebuild_maintained_outputs
+from venue_resolution import DEFAULT_VENUE_ALIASES_CSV, VenueResolver, load_venue_resolver
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -55,6 +56,7 @@ class MaintenanceService:
         self.overrides_json = self.root_dir / "config/manual_event_overrides.json"
         self.organization_master = self.output_dir / "organization_master.csv"
         self.venue_master = self.output_dir / "venue_master.csv"
+        self.venue_aliases = self.root_dir / DEFAULT_VENUE_ALIASES_CSV.relative_to(ROOT_DIR)
         self.sync_state = self.output_dir / "_tmp/maintenance_sync_state.json"
         self._lock = threading.RLock()
 
@@ -109,6 +111,12 @@ class MaintenanceService:
                     "organization_name": option["organization_name"],
                 }
         return None
+
+    def _venue_resolver(self) -> VenueResolver:
+        return load_venue_resolver(self.venue_master, self.venue_aliases)
+
+    def _venue_master_options(self) -> list[dict[str, str]]:
+        return self._venue_resolver().options
 
     def _load_sync_state(self) -> dict[str, Any]:
         if not self.sync_state.exists():
@@ -165,9 +173,17 @@ class MaintenanceService:
         return {"available": True, "authenticated": completed.returncode == 0}
 
     def _override_application_stats(self) -> dict[str, Any]:
-        payload = load_manual_event_overrides(self.overrides_json)
+        known_venue_ids = self._venue_resolver().venue_ids
+        payload = load_manual_event_overrides(
+            self.overrides_json,
+            known_venue_ids=known_venue_ids,
+        )
         base_rows = self._load_rows_if_exists(self.base_csv)
-        _, stats = apply_manual_event_overrides(base_rows, payload["overrides"])
+        _, stats = apply_manual_event_overrides(
+            base_rows,
+            payload["overrides"],
+            known_venue_ids=known_venue_ids,
+        )
         return {**stats, "override_count": len(payload["overrides"])}
 
     def status(self) -> dict[str, Any]:
@@ -177,9 +193,14 @@ class MaintenanceService:
             stats = self._override_application_stats()
             schedule = self._load_schedule()
             organization_options = self._organization_master_options()
+            venue_options = self._venue_master_options()
             base_by_id = {str(row.get("event_id") or ""): row for row in base_rows}
             effective_by_id = {str(row.get("event_id") or ""): row for row in effective_rows}
-            overrides = load_manual_event_overrides(self.overrides_json)["overrides"]
+            known_venue_ids = self._venue_resolver().venue_ids
+            overrides = load_manual_event_overrides(
+                self.overrides_json,
+                known_venue_ids=known_venue_ids,
+            )["overrides"]
             overrides_by_id = {
                 override["target_event_id"]: override for override in overrides
             }
@@ -272,7 +293,13 @@ class MaintenanceService:
                 "organization_unregistered": unregistered_organization_overrides,
                 "correction_issues": correction_issues,
                 "organization_options": organization_options,
-                "revision": override_revision(load_manual_event_overrides(self.overrides_json)),
+                "venue_options": venue_options,
+                "revision": override_revision(
+                    load_manual_event_overrides(
+                        self.overrides_json,
+                        known_venue_ids=known_venue_ids,
+                    )
+                ),
             }
 
     def rebuild(self) -> dict[str, Any]:
@@ -282,6 +309,7 @@ class MaintenanceService:
             effective_csv=self.effective_csv,
             organization_master_csv=self.organization_master,
             venue_master_csv=self.venue_master,
+            venue_aliases_csv=self.venue_aliases,
             schedule_csv=self.schedule_csv,
             schedule_json=self.schedule_json,
         )
@@ -297,9 +325,19 @@ class MaintenanceService:
         effective_rows = self._load_rows_if_exists(self.effective_csv)
         base_by_id = {str(row.get("event_id") or ""): row for row in base_rows}
         effective_by_id = {str(row.get("event_id") or ""): row for row in effective_rows}
-        payload = load_manual_event_overrides(self.overrides_json)
+        known_venue_ids = self._venue_resolver().venue_ids
+        payload = load_manual_event_overrides(
+            self.overrides_json,
+            known_venue_ids=known_venue_ids,
+        )
         overrides_by_id = {item["target_event_id"]: item for item in payload["overrides"]}
-        return base_rows, base_by_id, effective_by_id, overrides_by_id, override_revision(payload)
+        return (
+            base_rows,
+            base_by_id,
+            effective_by_id,
+            overrides_by_id,
+            override_revision(payload, known_venue_ids=known_venue_ids),
+        )
 
     def events(self, query: dict[str, list[str]]) -> dict[str, Any]:
         with self._lock:
@@ -381,7 +419,11 @@ class MaintenanceService:
 
     def save_override(self, event_id: str, body: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            current = load_manual_event_overrides(self.overrides_json)
+            known_venue_ids = self._venue_resolver().venue_ids
+            current = load_manual_event_overrides(
+                self.overrides_json,
+                known_venue_ids=known_venue_ids,
+            )
             if body.get("revision") != override_revision(current):
                 raise ApiError(409, "別のタブで補正データが更新されました。再読み込みしてください。")
             detail = self.event(event_id)
@@ -392,29 +434,57 @@ class MaintenanceService:
                 "note": body.get("note", ""),
                 "updated_at": now_iso(),
             }
-            updated = upsert_manual_event_override(current, override)
+            updated = upsert_manual_event_override(
+                current,
+                override,
+                known_venue_ids=known_venue_ids,
+            )
             changes = next(item["set"] for item in updated["overrides"] if item["target_event_id"] == event_id)
             if unverified_override_fields(detail["base"], changes):
                 raise ApiError(400, "チラシ確認済みの公演情報は上書きできません。掲載除外だけ設定できます。")
-            write_manual_event_overrides(self.overrides_json, updated)
+            write_manual_event_overrides(
+                self.overrides_json,
+                updated,
+                known_venue_ids=known_venue_ids,
+            )
             try:
                 rebuild = self.rebuild()
             except Exception:
-                write_manual_event_overrides(self.overrides_json, current)
+                write_manual_event_overrides(
+                    self.overrides_json,
+                    current,
+                    known_venue_ids=known_venue_ids,
+                )
                 raise
             return {"event": self.event(event_id), "rebuild": rebuild}
 
     def delete_override(self, event_id: str, body: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            current = load_manual_event_overrides(self.overrides_json)
+            known_venue_ids = self._venue_resolver().venue_ids
+            current = load_manual_event_overrides(
+                self.overrides_json,
+                known_venue_ids=known_venue_ids,
+            )
             if body.get("revision") != override_revision(current):
                 raise ApiError(409, "別のタブで補正データが更新されました。再読み込みしてください。")
-            updated = delete_manual_event_override(current, event_id)
-            write_manual_event_overrides(self.overrides_json, updated)
+            updated = delete_manual_event_override(
+                current,
+                event_id,
+                known_venue_ids=known_venue_ids,
+            )
+            write_manual_event_overrides(
+                self.overrides_json,
+                updated,
+                known_venue_ids=known_venue_ids,
+            )
             try:
                 rebuild = self.rebuild()
             except Exception:
-                write_manual_event_overrides(self.overrides_json, current)
+                write_manual_event_overrides(
+                    self.overrides_json,
+                    current,
+                    known_venue_ids=known_venue_ids,
+                )
                 raise
             try:
                 event = self.event(event_id)

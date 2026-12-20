@@ -36,7 +36,8 @@
 - `items` は `performance_schedule` 昇順
 - `normalized_location` は詳細地域を保持し、`prefecture` はフィルター用の派生値
 - `organization_location` は劇団マスターの拠点情報であり、公演会場の所在地や `prefecture` の補完には使わない
-- `prefecture` は `normalized_location` から判定し、判定できない場合だけ `venue_location` で補う。`venue_location` は会場名の完全一致、または1会場に絞れる部分一致で会場マスターと照合した値で、`normalized_location` には書き戻さない
+- `prefecture` は `normalized_location` から判定し、判定できない場合だけ `venue_location` で補う。会場マスターは内部 `venue_id` を最優先し、旧行では正式名または明示別名を完全一致で照合する。既存行の地域表示を保つため、`venue_location` だけは一意に絞れる従来の部分一致を補助的に許可するが、その結果から `venue_id` は付与しない。`normalized_location` には書き戻さない
+- `venue_id` はイベント累積 CSV と手動補正で使う内部リンクであり、`schedule_list.json` の `items` には追加しない
 - 公演名・西暦を含む日付・会場を原画像で確認した公演だけを含む。手動承認、またはSolとTerraによる独立した読み取りが一致した公演が対象。Solの候補だけでは掲載しない。任意項目は確認できなければ空欄
 - `manual_publish_status` が `excluded` の公演は除外する。手動補正でチラシ確認を省略したり、確認済みの情報を上書きしたりはできない
 - `flyer_image_url` は `https://pbs.twimg.com/media/` の画像だけを入れる。画像は複製・保存せず、画面では縮小版（`name=small`）を表示して元投稿へリンクする

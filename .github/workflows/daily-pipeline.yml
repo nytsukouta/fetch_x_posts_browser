@@ -105,7 +105,7 @@ jobs:
                   src/fetch_x_posts.py|src/extract_events_github_models.py|src/x_tweet_context.py|src/github_models_client.py|src/build_priority_queries_from_masters.py|data/output/organization_master.csv|data/output/venue_master.csv|.github/workflows/daily-pipeline.yml)
                     mode="rebuild"
                     ;;
-                  config/manual_event_overrides.json|config/event_aliases.csv|src/event_candidate_rules.py|src/event_cumulative_core.py|src/event_cumulative_llm.py|src/build_event_cumulative.py|src/build_schedule_list.py|src/manual_event_overrides.py|src/run_pipeline.py|src/flyer_index.py|src/update_flyer_index.py)
+                  config/manual_event_overrides.json|config/event_aliases.csv|config/venue_aliases.csv|src/event_candidate_rules.py|src/event_cumulative_core.py|src/event_cumulative_llm.py|src/build_event_cumulative.py|src/build_schedule_list.py|src/manual_event_overrides.py|src/venue_resolution.py|src/run_pipeline.py|src/flyer_index.py|src/update_flyer_index.py)
                     [[ "$mode" == "pages" ]] && mode="rebuild"
                     ;;
                   web/*|docs/*|src/sync_web_to_docs.py)

@@ -816,6 +816,13 @@ def merge_event_group(records: list[dict[str, Any]], canonical_name: str) -> dic
     merged["source_author_usernames"] = " | ".join(sorted(source_author_usernames))
     merged["first_seen_created_at"] = first_seen
     merged["last_seen_created_at"] = last_seen
+    if any("venue_id" in record for record in records):
+        venue_ids = {
+            str(record.get("venue_id") or "").strip()
+            for record in records
+            if str(record.get("venue_id") or "").strip()
+        }
+        merged["venue_id"] = next(iter(venue_ids)) if len(venue_ids) == 1 else ""
     merged["is_event_announcement"] = bool_to_csv(any(parse_bool(record.get("is_event_announcement")) is True for record in records))
     merged["is_impression_or_review"] = bool_to_csv(any(parse_bool(record.get("is_impression_or_review")) is True for record in records))
     merged["is_past_event_reference"] = bool_to_csv(any(parse_bool(record.get("is_past_event_reference")) is True for record in records))
@@ -1031,6 +1038,7 @@ def build_event_records(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
                 "normalized_event_name": normalized_event_name,
                 "organization": organization,
                 "venue_name": (best_row.get("venue_name") or "").strip(),
+                "venue_id": (best_row.get("venue_id") or "").strip(),
                 "location": (best_row.get("location") or "").strip(),
                 "normalized_venue_name": (best_row.get("normalized_venue_name") or "").strip(),
                 "normalized_location": (best_row.get("normalized_location") or "").strip(),

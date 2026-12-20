@@ -2,7 +2,7 @@
 
 const EDITABLE_FIELDS = [
   "event_name", "normalized_event_name", "organization", "venue_name",
-  "normalized_venue_name", "location", "normalized_location", "start_date",
+  "venue_id", "normalized_venue_name", "location", "normalized_location", "start_date",
   "end_date", "start_time", "category", "posting_recommendation",
   "is_event_announcement", "has_actionable_schedule_info",
   "manual_reference_url", "manual_publish_status",
@@ -137,6 +137,26 @@ function renderOrganizationOptions(currentValue = "") {
       ? `現在の表記: ${current}（マスター: ${match.organization_name}）`
       : `未登録の現在値: ${current}`;
     control.append(new Option(label, current));
+  }
+  control.value = current;
+}
+
+function renderVenueOptions(currentValue = "") {
+  const control = elements.editForm.elements.namedItem("venue_id");
+  if (!control || control.tagName !== "SELECT") return;
+  const current = String(currentValue || control.value || "").trim();
+  const values = new Set([""]);
+  control.replaceChildren(new Option("未指定（会場マスターから選択）", ""));
+  for (const option of state.status?.venue_options || []) {
+    const venueId = String(option.venue_id || "").trim();
+    const venueName = String(option.venue_name || "").trim();
+    if (!venueId || values.has(venueId)) continue;
+    values.add(venueId);
+    const label = venueName ? `${venueName} (${venueId})` : venueId;
+    control.append(new Option(label, venueId));
+  }
+  if (current && !values.has(current)) {
+    control.append(new Option(`現在の値: ${current}`, current));
   }
   control.value = current;
 }
@@ -410,6 +430,7 @@ function fillForm(detail) {
     let value = row[field] || "";
     if (field === "manual_publish_status" && !value) value = "default";
     if (field === "organization") renderOrganizationOptions(value);
+    if (field === "venue_id") renderVenueOptions(value);
     control.value = value;
   }
   elements.noteInput.value = detail.override?.note || "";

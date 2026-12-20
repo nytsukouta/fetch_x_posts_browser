@@ -146,3 +146,24 @@ def test_unknown_event_is_404(service):
     with pytest.raises(ApiError) as exc_info:
         service.event("event-missing")
     assert exc_info.value.status == 404
+
+
+def test_venue_options_are_exposed_and_venue_link_can_be_saved(service):
+    _write_csv(
+        service.venue_master,
+        ["venue_id", "venue_name", "location"],
+        [{"venue_id": "venue-a", "venue_name": "会場A", "location": "石川県金沢市"}],
+    )
+    revision = service.events({})["revision"]
+    status = service.status()
+
+    assert status["venue_options"] == [
+        {"venue_id": "venue-a", "venue_name": "会場A", "location": "石川県金沢市"}
+    ]
+
+    saved = service.save_override(
+        "event-a",
+        {"revision": revision, "set": {"venue_id": "venue-a"}},
+    )
+
+    assert saved["event"]["effective"]["venue_id"] == "venue-a"

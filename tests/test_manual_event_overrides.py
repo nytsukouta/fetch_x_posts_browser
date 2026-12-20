@@ -102,6 +102,39 @@ def test_rejects_invalid_override(set_values):
         upsert_manual_event_override(empty_override_payload(), _override(**set_values))
 
 
+def test_venue_id_override_is_validated_and_applied():
+    payload = upsert_manual_event_override(
+        empty_override_payload(),
+        _override(venue_id="venue-a"),
+        known_venue_ids={"venue-a", "venue-b"},
+    )
+    records, stats = apply_manual_event_overrides(
+        [_record(venue_id="")],
+        payload["overrides"],
+        known_venue_ids={"venue-a", "venue-b"},
+    )
+
+    assert records[0]["venue_id"] == "venue-a"
+    assert stats["applied"] == 1
+    with pytest.raises(ManualOverrideError):
+        upsert_manual_event_override(
+            empty_override_payload(),
+            _override(venue_id="venue-missing"),
+            known_venue_ids={"venue-a"},
+        )
+
+
+def test_verified_event_allows_internal_venue_link_override():
+    records, stats = apply_manual_event_overrides(
+        [_record(flyer_verified="true", venue_id="")],
+        [_override(venue_id="venue-a")],
+        known_venue_ids={"venue-a"},
+    )
+
+    assert records[0]["venue_id"] == "venue-a"
+    assert stats["unverified_changes_ignored"] == []
+
+
 def test_write_load_delete_roundtrip_uses_readable_japanese(tmp_path):
     path = tmp_path / "manual_event_overrides.json"
     payload = upsert_manual_event_override(empty_override_payload(), _override(event_name="正式な公演名"))

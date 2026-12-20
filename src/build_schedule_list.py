@@ -14,6 +14,11 @@ from atomic_io import atomic_open
 from event_candidate_rules import build_date_range, is_schedule_eligible_event
 from flyer_index import has_flyer_verification, split_image_urls, verified_flyer_rows
 from location_normalization import extract_prefecture
+from venue_resolution import (
+    DEFAULT_VENUE_ALIASES_CSV,
+    VenueResolver,
+    load_venue_resolver,
+)
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -37,6 +42,11 @@ def parse_args() -> argparse.Namespace:
         "--venue-master-csv",
         default=str(DEFAULT_VENUE_MASTER_CSV),
         help="劇場マスターCSVのパス",
+    )
+    parser.add_argument(
+        "--venue-aliases-csv",
+        default=str(DEFAULT_VENUE_ALIASES_CSV),
+        help="会場名の明示別名CSVのパス",
     )
     parser.add_argument("--output-csv", default=str(DEFAULT_OUTPUT_CSV), help="スケジュール一覧CSVの保存先")
     parser.add_argument("--output-json", default=str(DEFAULT_OUTPUT_JSON), help="スケジュール一覧JSONの保存先")
@@ -85,9 +95,48 @@ def lookup_master(index: dict[str, dict[str, str]], value: str) -> dict[str, str
     return index.get(cleaned) or index.get(compact_text(cleaned))
 
 
-def lookup_venue_master_for_location(index: dict[str, dict[str, str]], value: str) -> dict[str, str] | None:
-    """所在地補完用に会場マスターを引く。部分一致は候補が1会場に絞れる場合だけ採用する。"""
-    exact = lookup_master(index, value)
+def _venue_index_rows(
+    index: dict[str, dict[str, str]] | VenueResolver,
+) -> list[dict[str, str]]:
+    if isinstance(index, VenueResolver):
+        return list(index.rows)
+    unique_rows: dict[int, dict[str, str]] = {}
+    for row in index.values():
+        unique_rows[id(row)] = row
+    return list(unique_rows.values())
+
+
+def lookup_venue_master(
+    index: dict[str, dict[str, str]] | VenueResolver,
+    value: str,
+    venue_id: str = "",
+) -> dict[str, str] | None:
+    """会場 ID を優先し、旧行では厳密な名前解決へフォールバックする。"""
+    if isinstance(index, VenueResolver):
+        return index.resolve(venue_id=venue_id, venue_name=value)
+
+    explicit_id = venue_id.strip()
+    if explicit_id:
+        id_matches = {
+            id(row): row
+            for row in _venue_index_rows(index)
+            if (row.get("venue_id") or "").strip() == explicit_id
+        }
+        if len(id_matches) == 1:
+            return next(iter(id_matches.values()))
+    return lookup_master(index, value)
+
+
+def lookup_venue_master_for_location(
+    index: dict[str, dict[str, str]] | VenueResolver,
+    value: str,
+) -> dict[str, str] | None:
+    """所在地補完用の旧フォールバック。
+
+    部分一致は公開行の `venue_location` を補う場合だけに使い、会場 ID の
+    解決結果には戻さない。
+    """
+    exact = lookup_venue_master(index, value)
     if exact:
         return exact
 
@@ -96,7 +145,7 @@ def lookup_venue_master_for_location(index: dict[str, dict[str, str]], value: st
         return None
 
     matches: dict[int, dict[str, str]] = {}
-    for row in index.values():
+    for row in _venue_index_rows(index):
         compact_name = compact_text(row.get("venue_name") or "")
         if len(compact_name) < 4:
             continue
@@ -251,7 +300,7 @@ def schedule_rows_look_same(existing_row: dict[str, Any], candidate_row: dict[st
 def build_schedule_rows(
     event_rows: list[dict[str, str]],
     organization_index: dict[str, dict[str, str]],
-    venue_index: dict[str, dict[str, str]],
+    venue_index: dict[str, dict[str, str]] | VenueResolver,
 ) -> list[dict[str, Any]]:
     candidate_rows: list[dict[str, str]] = []
 
@@ -289,9 +338,13 @@ def build_schedule_rows(
         dedupe_key = (event_id, "", "", "", "", "") if verified else build_schedule_identity_key(event_row)
 
         organization_row = lookup_master(organization_index, organization_name)
-        venue_row = lookup_master(venue_index, venue_name)
+        venue_row = lookup_venue_master(
+            venue_index,
+            venue_name,
+            str(event_row.get("venue_id") or "").strip(),
+        )
         reference_url, reference_source = choose_reference_url(event_row, organization_row, venue_row)
-        location_venue_row = lookup_venue_master_for_location(venue_index, venue_name)
+        location_venue_row = venue_row or lookup_venue_master_for_location(venue_index, venue_name)
 
         candidate_row = {
             "event_id": event_id,
@@ -507,10 +560,12 @@ def main() -> int:
     if len(event_rows) != len(verified_rows):
         print(f"schedule: チラシ未確認の {len(event_rows) - len(verified_rows)} 件を除外しました")
     organization_rows = load_csv_rows(Path(args.organization_master_csv))
-    venue_rows = load_csv_rows(Path(args.venue_master_csv))
 
     organization_index = index_master(organization_rows, "organization_name_normalized")
-    venue_index = index_master(venue_rows, "venue_name_normalized")
+    venue_index = load_venue_resolver(
+        Path(args.venue_master_csv),
+        Path(args.venue_aliases_csv),
+    )
     schedule_rows = build_schedule_rows(verified_rows, organization_index, venue_index)
     write_csv(schedule_rows, Path(args.output_csv))
     json_text = serialize_json_payload(build_json_payload(schedule_rows))

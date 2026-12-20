@@ -5,6 +5,7 @@ from build_schedule_list import (
     index_master,
     serialize_json_payload,
 )
+from venue_resolution import VenueResolver
 
 
 def _event(**overrides):
@@ -91,6 +92,35 @@ def test_organization_display_name_resolves_master_id():
     assert rows[0]["official_reference_url"] == "https://example.com/a"
 
 
+def test_venue_id_is_first_choice_over_legacy_name():
+    venue_resolver = VenueResolver(
+        [
+            {
+                "venue_id": "venue-a",
+                "venue_name": "会場A",
+                "location": "石川県金沢市A",
+                "official_website": "https://example.com/a",
+            },
+            {
+                "venue_id": "venue-b",
+                "venue_name": "会場B",
+                "location": "富山県富山市B",
+                "official_website": "https://example.com/b",
+            },
+        ]
+    )
+
+    rows = build_schedule_rows(
+        [_event(venue_id="venue-b", venue_name="会場A", normalized_venue_name="会場A")],
+        {},
+        venue_resolver,
+    )
+
+    assert rows[0]["venue_location"] == "富山県富山市B"
+    assert rows[0]["official_reference_url"] == "https://example.com/b"
+    assert "venue_id" not in rows[0]
+
+
 def test_organization_location_does_not_fill_missing_event_location():
     organization_index = index_master(
         [
@@ -135,6 +165,28 @@ def test_venue_master_location_fills_missing_event_prefecture():
     assert items["event-first"]["prefecture"] == "富山県"
     assert items["unknown"]["venue_location"] == ""
     assert items["unknown"]["prefecture"] == ""
+
+
+def test_public_json_keeps_schedule_field_set_without_internal_venue_id():
+    rows = build_schedule_rows([_event(venue_id="venue-a")], {}, {})
+    payload = build_json_payload(rows, generated_at="2026-07-17T12:00:00+09:00")
+
+    assert set(payload["items"][0]) == {
+        "event_id",
+        "event_name",
+        "organization_id",
+        "organization_name",
+        "venue_name",
+        "performance_schedule",
+        "official_reference_url",
+        "official_reference_type",
+        "normalized_location",
+        "organization_location",
+        "venue_location",
+        "source_tweet_url",
+        "flyer_image_url",
+        "prefecture",
+    }
 
 
 def test_schedule_json_payload_can_be_serialized_once_for_multiple_outputs():

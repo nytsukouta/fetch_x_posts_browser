@@ -461,7 +461,7 @@ function openEventDialog(eventId) {
   setText(".event-dialog-title", item.event_name || item.organization_name || "名称未設定");
   setText(".event-dialog-org", item.organization_name);
   setText(".event-dialog-venue", item.venue_name);
-  setText(".event-dialog-location", normalizeLocation(item.normalized_location));
+  setText(".event-dialog-location", getItemLocationLabel(item));
   const organizationLocation = String(item.organization_location || "").trim();
   const organizationLocationRow = dialog.querySelector(".event-dialog-org-location-row");
   if (organizationLocationRow) {
@@ -653,6 +653,16 @@ function extractPrefecture(value) {
 
 function getItemPrefecture(item) {
   return String(item.prefecture || "").trim() || extractPrefecture(item.normalized_location);
+}
+
+// フィルターと同じく、公演地域が空なら会場所在地、最後に都道府県で補う。劇団の拠点は使わない。
+function getItemLocationLabel(item) {
+  const venueLocation = String(item.venue_location || "").replace(/〒?\s*\d{3}-?\d{4}\s*/g, "");
+  return (
+    normalizeLocation(item.normalized_location)
+    || normalizeLocation(venueLocation)
+    || getItemPrefecture(item)
+  );
 }
 
 function isUpcomingSchedule(schedule) {
