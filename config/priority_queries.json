@@ -26,14 +26,6 @@
       "collection_tier": "daily"
     },
     {
-      "label": "劇団 劇団夢宇人",
-      "query": "\"劇団夢宇人\" (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
-      "source_type": "organization",
-      "source_id": "org-劇団夢宇人",
-      "collection_interval_days": 3,
-      "collection_tier": "low_frequency"
-    },
-    {
       "label": "劇団 劇団羅針盤 公式X",
       "query": "from:GEKIRASHINBAN (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
       "source_type": "organization",
@@ -450,14 +442,6 @@
       "collection_tier": "daily"
     },
     {
-      "label": "劇団 劇団ゆう",
-      "query": "\"劇団ゆう\" (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
-      "source_type": "organization",
-      "source_id": "org-gekidan-yuu",
-      "collection_interval_days": 3,
-      "collection_tier": "low_frequency"
-    },
-    {
       "label": "劇団 天才演劇集団 あちゃらかきっず 公式X",
       "query": "from:tensaikansai (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
       "source_type": "organization",
@@ -746,52 +730,12 @@
       "collection_tier": "daily"
     },
     {
-      "label": "劇団 劇団ソレイル",
-      "query": "\"劇団ソレイル\" (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
-      "source_type": "organization",
-      "source_id": "org-soleil-shiojiri",
-      "collection_interval_days": 3,
-      "collection_tier": "low_frequency"
-    },
-    {
-      "label": "劇団 演劇サロンRATCHMO",
-      "query": "\"演劇サロンRATCHMO\" (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
-      "source_type": "organization",
-      "source_id": "org-ratchmo",
-      "collection_interval_days": 3,
-      "collection_tier": "low_frequency"
-    },
-    {
-      "label": "劇団 劇団ひのき",
-      "query": "\"劇団ひのき\" (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
-      "source_type": "organization",
-      "source_id": "org-hinoki-kiso",
-      "collection_interval_days": 3,
-      "collection_tier": "low_frequency"
-    },
-    {
-      "label": "劇団 長野「大きな夢」子どもミュージカル",
-      "query": "\"長野「大きな夢」子どもミュージカル\" (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
-      "source_type": "organization",
-      "source_id": "org-nagano-yume-musical",
-      "collection_interval_days": 3,
-      "collection_tier": "low_frequency"
-    },
-    {
       "label": "劇団 A-Stock Theater 公式X",
       "query": "from:ina_juku (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
       "source_type": "organization",
       "source_id": "org-a-stock-theater",
       "collection_interval_days": 1,
       "collection_tier": "daily"
-    },
-    {
-      "label": "劇団 劇団雅",
-      "query": "\"劇団雅\" (\"演劇\" OR \"舞台\" OR \"公演\" OR \"上演\" OR \"朗読劇\" OR \"芝居\" OR \"小劇場\" OR \"稽古\" OR \"戯曲\") -\"映画\" -\"上映\" -\"シネマ\" -\"ライブ\" -\"LIVE\" -\"コンサート\" -\"DJ\" -\"フェス\" -\"アイドル\" -\"ダンス\" -is:retweet",
-      "source_type": "organization",
-      "source_id": "org-miyabi-iida",
-      "collection_interval_days": 3,
-      "collection_tier": "low_frequency"
     },
     {
       "label": "劇場 金沢市文化ホール 公式X",

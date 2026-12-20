@@ -208,18 +208,16 @@ def build_queries(
         if not name or (not force_include and not is_theater_organization(name)):
             continue
         official_handle = normalize_handle(row.get("official_x") or "")
+        if not official_handle:
+            continue
         metadata = query_metadata(
             policy,
             "organization",
             (row.get("organization_id") or name).strip(),
-            bool(official_handle),
+            True,
         )
-        if official_handle:
-            handle_query = f'from:{official_handle} {organization_context_suffix} {exclusion_suffix}'.strip()
-            add_query(queries, seen, f"劇団 {name} 公式X", handle_query, metadata)
-        else:
-            query = f'"{name}" {organization_context_suffix} {exclusion_suffix}'.strip()
-            add_query(queries, seen, f"劇団 {name}", query, metadata)
+        handle_query = f'from:{official_handle} {organization_context_suffix} {exclusion_suffix}'.strip()
+        add_query(queries, seen, f"劇団 {name} 公式X", handle_query, metadata)
 
     for row in venue_rows:
         name = (row.get("venue_name_normalized") or row.get("venue_name") or "").strip()

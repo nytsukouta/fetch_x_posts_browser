@@ -51,7 +51,7 @@ X の本文は表記ゆれが多く、同じ公演が別イベントとして重
 - 既定の `max_results_per_query` は 10 件です
 - 収集CSVは `data/output/x_recent_search_*.csv` に保存されます
 - 同じ tweet が複数クエリに引っかかった場合は、保存前に `tweet_url` / `tweet_id` 単位で重複除去します
-- クエリごとの収集間隔は `config/collection_policy.json` で管理します。公式Xがある団体は1日間隔、公式Xがない団体は3日間隔、会場は3〜6日間隔が初期値です
+- クエリごとの収集間隔は `config/collection_policy.json` で管理します。劇団・会場とも公式Xがあるものだけを収集し、初期値は劇団が1日間隔、会場が3日間隔です
 - `data/output/_state/query_collection_state.json` に最終収集時刻、`data/output/query_collection_metrics.csv` に取得件数と空振りを保存します
 - 収集間隔を無視して確認する場合は `.venv/Scripts/python.exe src/fetch_x_posts.py --force-collect` を使います
 
@@ -227,8 +227,8 @@ tracked な `config/` や `docs/` を汚さずにローカル確認したい場�
 
 マスター運用メモ:
 
-- `data/output/organization_master.csv` の `query_include` に `1` を入れると、名前判定に引っかからない劇団も優先クエリに含めます
-- 劇団の公式 X が確認できない場合は `official_x` を空欄にし、既存の団体名検索を使います
+- 劇団由来の検索は `official_x` が設定された劇団だけを対象とし、団体名では検索しません。公式 X が確認できない劇団は `official_x` を空欄にしてマスターに残します
+- `query_include` に `1` を入れると劇団の名前判定を迂回できますが、`official_x` の設定は必要です
 - 会場由来の検索は `data/output/venue_master.csv` に `official_x` が設定された会場だけを対象とし、会場名では検索しません
 - 会場の `query_include` に `1` を入れると名前判定や除外語を迂回できますが、`official_x` の設定は必要です
 - どちらも `query_exclude` に `1` を入れると、マスターには残したまま優先クエリから除外します（X API 消費を抑えたい劇場・劇団に使用）

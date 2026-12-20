@@ -33,9 +33,31 @@ def test_build_queries_assigns_collection_intervals_by_source_and_official_x() -
 
     assert by_source_id["org-daily"]["collection_interval_days"] == 1
     assert by_source_id["org-daily"]["collection_tier"] == "daily"
-    assert by_source_id["org-low"]["collection_interval_days"] == 3
+    assert "org-low" not in by_source_id
     assert by_source_id["venue-official"]["collection_interval_days"] == 3
     assert "venue-slow" not in by_source_id
+
+
+def test_build_queries_only_uses_official_x_for_organizations() -> None:
+    queries = build_queries(
+        [
+            {
+                "organization_id": "org-official",
+                "organization_name": "劇団 公式",
+                "official_x": "https://x.com/official_theater",
+            },
+            {
+                "organization_id": "org-name-only",
+                "organization_name": "名前検索の会",
+                "official_x": "",
+                "query_include": "1",
+            },
+        ],
+        [],
+    )
+
+    assert [query["source_id"] for query in queries] == ["org-official"]
+    assert queries[0]["query"].startswith("from:official_theater ")
 
 
 def test_build_queries_only_uses_official_x_for_venues() -> None:
