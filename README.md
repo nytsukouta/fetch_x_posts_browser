@@ -117,7 +117,7 @@ X の本文は表記ゆれが多く、同じ公演が別イベントとして重
 - 公演地域はチラシで確認した所在地を表示し、劇団マスターの所在地は詳細画面に「劇団の拠点」として別表示します。劇団の拠点は公演地域や地域フィルターの補完には使いません
 - 表示期間は「今後のみ」「今週末」「7日以内」「すべて」から選べ、URL の `scope` パラメーター（`weekend` / `week` / `all`）でも指定できます
 - 公演詳細から `?event=<event_id>` 形式の共有リンクをコピー、または X でシェアできます。今後の公演は schema.org `Event` の JSON-LD として埋め込みます
-- 掲載依頼・訂正はフッターのリンクから GitHub Issue フォーム（`.github/ISSUE_TEMPLATE/listing-request.yml`）で受け付けます
+- 掲載依頼・訂正などのお問い合わせは、各ページのフッターにあるジョキャニーニャ公式 X へのリンクで案内します
 - `og-image.png`、`robots.txt`、`sitemap.xml` は `web/` に置き、`docs/` へ同期します。公開 URL を変える場合は HTML の canonical / OGP と合わせて更新してください
 - そのまま GitHub Pages や Cloudflare Pages に置きたい場合も、同じ静的ファイル構成を流用できます
 
