@@ -129,6 +129,7 @@ function applyFilters() {
   });
 
   renderCards(state.filteredItems, elements.typeFilter.value);
+  syncEnhancedSelects();
   const typeLabel = elements.typeFilter.value === "organizations" ? "劇団" : "劇場";
   if (state.focusedId) {
     elements.resultSummary.textContent = `${typeLabel} 1 件をピン表示中 / 全 ${state.items.length} 件`;
