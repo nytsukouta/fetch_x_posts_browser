@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-08-08T13:44:13+09:00",
+  "generated_at": "2026-12-20T21:23:34+09:00",
   "counts": {
-    "organizations": 89,
-    "venues": 25
+    "organizations": 108,
+    "venues": 31
   },
   "organizations": [
     {
@@ -21,6 +21,15 @@
       "prefecture": "三重県",
       "official_website": "https://www.mie-u.ac.jp/students/activities/club-circle/Adist.html",
       "official_x": "https://x.com/AdistMie",
+      "query_include": false
+    },
+    {
+      "id": "org-hanasatsuki",
+      "name": "劇団花さつき",
+      "location": "三重県鈴鹿市",
+      "prefecture": "三重県",
+      "official_website": "",
+      "official_x": "https://x.com/hanasatsuki3",
       "query_include": false
     },
     {
@@ -429,6 +438,24 @@
       "query_include": false
     },
     {
+      "id": "org-shingeki",
+      "name": "シンゲキ（島根神在劇団）",
+      "location": "島根県松江市",
+      "prefecture": "島根県",
+      "official_website": "https://note.com/shin_makugeki",
+      "official_x": "https://x.com/shin_makugeki",
+      "query_include": false
+    },
+    {
+      "id": "org-fuwakuse",
+      "name": "劇団ふわくせ",
+      "location": "島根県浜田市",
+      "prefecture": "島根県",
+      "official_website": "https://www.fuwakuse.com/",
+      "official_x": "https://x.com/fuwakuse",
+      "query_include": false
+    },
+    {
       "id": "org-メガジョッキ",
       "name": "メガジョッキ",
       "location": "広島県",
@@ -762,6 +789,150 @@
       "query_include": false
     },
     {
+      "id": "org-sanada-cross-b",
+      "name": "演劇集団 真田CROSS-B",
+      "location": "長野県上田市",
+      "prefecture": "長野県",
+      "official_website": "https://sites.google.com/view/cross-b",
+      "official_x": "https://x.com/SANADA_CROSSB",
+      "query_include": false
+    },
+    {
+      "id": "org-akenoasa",
+      "name": "演劇集団あけのあさ",
+      "location": "長野県佐久市",
+      "prefecture": "長野県",
+      "official_website": "",
+      "official_x": "https://x.com/akenoasa",
+      "query_include": false
+    },
+    {
+      "id": "org-soleil-shiojiri",
+      "name": "劇団ソレイル",
+      "location": "長野県塩尻市",
+      "prefecture": "長野県",
+      "official_website": "",
+      "official_x": "",
+      "query_include": false
+    },
+    {
+      "id": "org-ratchmo",
+      "name": "演劇サロンRATCHMO",
+      "location": "長野県大町市",
+      "prefecture": "長野県",
+      "official_website": "",
+      "official_x": "",
+      "query_include": false
+    },
+    {
+      "id": "org-4bun-no3",
+      "name": "劇団四分ノ三",
+      "location": "長野県小諸市",
+      "prefecture": "長野県",
+      "official_website": "https://4bun-no3.3quarter.com/",
+      "official_x": "https://x.com/TQ_tw",
+      "query_include": false
+    },
+    {
+      "id": "org-hinoki-kiso",
+      "name": "劇団ひのき",
+      "location": "長野県木曽郡木祖村",
+      "prefecture": "長野県",
+      "official_website": "",
+      "official_x": "",
+      "query_include": false
+    },
+    {
+      "id": "org-theatre-lampon",
+      "name": "シアターランポン",
+      "location": "長野県松本市",
+      "prefecture": "長野県",
+      "official_website": "https://lampon.info/",
+      "official_x": "https://x.com/theatrelampon",
+      "query_include": true
+    },
+    {
+      "id": "org-shindai-yamanami",
+      "name": "信州大学劇団山脈",
+      "location": "長野県松本市",
+      "prefecture": "長野県",
+      "official_website": "https://sites.google.com/view/shindaiyamanami",
+      "official_x": "https://x.com/shindaiyamanami",
+      "query_include": false
+    },
+    {
+      "id": "org-gekidan-kantakun",
+      "name": "劇団かんたくん",
+      "location": "長野県松本市",
+      "prefecture": "長野県",
+      "official_website": "https://gekidankantakun.com/",
+      "official_x": "https://x.com/GekidanKantakun",
+      "query_include": false
+    },
+    {
+      "id": "org-nagano-yume-musical",
+      "name": "長野「大きな夢」子どもミュージカル",
+      "location": "長野県諏訪地域",
+      "prefecture": "長野県",
+      "official_website": "https://naganokmweb.wixsite.com/nagano",
+      "official_x": "",
+      "query_include": true
+    },
+    {
+      "id": "org-cannibal-nagano",
+      "name": "Cannibal",
+      "location": "長野県長野市",
+      "prefecture": "長野県",
+      "official_website": "https://fancycannibalnagano.wixsite.com/fancycannibal",
+      "official_x": "https://x.com/unmamedaifuku",
+      "query_include": true
+    },
+    {
+      "id": "org-cocorowa",
+      "name": "劇団ココロワ",
+      "location": "長野県長野市",
+      "prefecture": "長野県",
+      "official_website": "https://cocorowa.stage.corich.jp/",
+      "official_x": "https://x.com/cocorowa_info",
+      "query_include": false
+    },
+    {
+      "id": "org-mugen-koubou",
+      "name": "劇空間夢幻工房",
+      "location": "長野県長野市",
+      "prefecture": "長野県",
+      "official_website": "https://g-mugen.main.jp/",
+      "official_x": "https://x.com/mugen_koubou",
+      "query_include": true
+    },
+    {
+      "id": "org-misaki-drama",
+      "name": "MISAKI DRAMA ATTRACTION PROJECT",
+      "location": "長野県須坂市",
+      "prefecture": "長野県",
+      "official_website": "",
+      "official_x": "https://x.com/DramaMisaki",
+      "query_include": true
+    },
+    {
+      "id": "org-miyabi-iida",
+      "name": "劇団雅",
+      "location": "長野県飯田市",
+      "prefecture": "長野県",
+      "official_website": "https://eji1r.crayonsite.net/",
+      "official_x": "",
+      "query_include": false
+    },
+    {
+      "id": "org-a-stock-theater",
+      "name": "A-Stock Theater",
+      "location": "長野県駒ヶ根市",
+      "prefecture": "長野県",
+      "official_website": "https://ina-juku.com/",
+      "official_x": "https://x.com/ina_juku",
+      "query_include": false
+    },
+    {
       "id": "org-ticktacknoiz",
       "name": "劇団チクタクノイズ",
       "location": "香川県",
@@ -808,6 +979,41 @@
     }
   ],
   "venues": [
+    {
+      "id": "venue-名古屋市東文化小劇場",
+      "name": "名古屋市東文化小劇場",
+      "location": "〒461-0047 愛知県名古屋市東区大幸南一丁目1番10号 カルポート東",
+      "prefecture": "愛知県",
+      "official_website": "https://www.bunka758.or.jp/facility/higashi/"
+    },
+    {
+      "id": "venue-ココロかさなるccnセンター",
+      "name": "ココロかさなるCCNセンター",
+      "location": "〒501-0222 岐阜県瑞穂市別府1283",
+      "prefecture": "岐阜県",
+      "official_website": "https://www.city.mizuho.lg.jp/2641.htm"
+    },
+    {
+      "id": "venue-ロームシアター京都",
+      "name": "ロームシアター京都",
+      "location": "〒606-8342 京都府京都市左京区岡崎最勝寺町13",
+      "prefecture": "京都府",
+      "official_website": "https://rohmtheatrekyoto.jp/"
+    },
+    {
+      "id": "venue-jmsアステールプラザ",
+      "name": "JMSアステールプラザ",
+      "location": "〒730-0812 広島県広島市中区加古町4-17",
+      "prefecture": "広島県",
+      "official_website": "https://h-culture.jp/"
+    },
+    {
+      "id": "venue-ヒストリア宇部",
+      "name": "ヒストリア宇部",
+      "location": "〒755-0029 山口県宇部市新天町一丁目1番1号",
+      "prefecture": "山口県",
+      "official_website": "https://historia-ube.jp/"
+    },
     {
       "id": "venue-福井鯖江tabby-s",
       "name": "福井鯖江Tabby's",
@@ -982,6 +1188,13 @@
       "location": "〒929-2222 石川県七尾市中島町中島上部9番地",
       "prefecture": "石川県",
       "official_website": "https://engekido.com/"
+    },
+    {
+      "id": "venue-香林坊trill",
+      "name": "香林坊TRILL",
+      "location": "石川県金沢市香林坊2-4-26 ブランシュ地下1階",
+      "prefecture": "石川県",
+      "official_website": ""
     }
   ]
 }
