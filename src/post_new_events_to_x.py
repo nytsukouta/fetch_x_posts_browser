@@ -11,13 +11,14 @@ import re
 import secrets
 import sys
 import time
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib import error, parse, request
 
 from event_candidate_rules import is_schedule_eligible_event, parse_iso_date
-from flyer_index import verified_flyer_rows
+from flyer_index import flyer_event_key, normalize_flyer_event, split_image_urls, verified_flyer_rows
 from github_models_client import load_dotenv
 from atomic_io import atomic_open
 from manual_event_overrides import split_source_tweet_urls
@@ -29,9 +30,10 @@ DEFAULT_EVENTS_CSV = ROOT_DIR / "data" / "output" / "event_cumulative.csv"
 DEFAULT_POSTED_LOG_CSV = ROOT_DIR / "data" / "output" / "posted_events.csv"
 CREATE_TWEET_URL = "https://api.x.com/2/tweets"
 DEFAULT_HASHTAG = ""
-DEFAULT_HEADER = "地方演劇スケジュールに新しい公演が追加されましたジョキャ！"
+DEFAULT_HEADER = "公演情報を追加しましたジョキャ！"
 URL_LENGTH = 23
 MAX_TWEET_LENGTH = 280
+SINGLE_WEIGHT_RANGES = ((0, 0x10FF), (0x2000, 0x200D), (0x2010, 0x201F), (0x2032, 0x2037))
 JST = timezone(timedelta(hours=9))
 
 
@@ -216,35 +218,40 @@ def build_schedule_batch_url(site_url: str, rows: list[dict[str, str]]) -> str:
     return parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_query, parsed.fragment))
 
 
+def _weighted_text_length(text: str) -> int:
+    # twitter-text v3 の文字重み。複合絵文字は安全側に各コードポイントを数える。
+    return sum(
+        1 if any(start <= code <= end for start, end in SINGLE_WEIGHT_RANGES) else 2
+        for code in map(ord, text)
+    )
+
+
 def count_tweet_length(text: str) -> int:
+    text = unicodedata.normalize("NFC", text)
     total = 0
     position = 0
     for match in parse_re_urls(text):
-        total += len(text[position:match.start()])
+        total += _weighted_text_length(text[position:match.start()])
         total += URL_LENGTH
         position = match.end()
-    total += len(text[position:])
-    return total
+    return total + _weighted_text_length(text[position:])
 
 
 def parse_re_urls(text: str):
-    import re
-
     return re.finditer(r"https?://\S+", text)
 
 
 def truncate_text(value: str, max_length: int) -> str:
-    cleaned = value.strip()
+    cleaned = unicodedata.normalize("NFC", value.strip())
     if max_length <= 0:
         return ""
     if count_tweet_length(cleaned) <= max_length:
         return cleaned
-    if max_length == 1:
-        return "…"
+    suffix = "…" if count_tweet_length("…") <= max_length else ""
     trimmed = cleaned
-    while trimmed and count_tweet_length(trimmed + "…") > max_length:
+    while trimmed and count_tweet_length(trimmed + suffix) > max_length:
         trimmed = trimmed[:-1]
-    return (trimmed + "…") if trimmed else cleaned[:max_length]
+    return trimmed.rstrip() + suffix
 
 
 def _format_event_name_for_post(name: str) -> str:
@@ -262,40 +269,80 @@ def _format_event_name_for_post(name: str) -> str:
     return f"『{stripped}』"
 
 
+def _assemble_post(header: str, detail_lines: list[str], url: str, hashtag: str) -> str:
+    sections = [header]
+    if detail_lines:
+        sections.append("\n".join(detail_lines))
+    if url:
+        sections.append(f"詳しくはこちら↓\n{url}")
+    if hashtag:
+        sections.append(f"#{hashtag}")
+    return "\n\n".join(sections)
+
+
+def _fixed_post_length(text: str) -> int:
+    length = count_tweet_length(text)
+    if length > MAX_TWEET_LENGTH:
+        raise RuntimeError(
+            f"投稿の固定部分が X の上限を超えています（{length}/{MAX_TWEET_LENGTH}）。"
+            "見出しやハッシュタグを短くしてください。"
+        )
+    return length
+
+
 def build_post_text(row: dict[str, str], hashtag: str, header_label: str, site_url: str) -> str:
     header = (header_label or DEFAULT_HEADER).strip() or DEFAULT_HEADER
     event_url = build_schedule_page_url(site_url, row)
     event_name = (row.get("event_name") or "").strip()
+    schedule = build_date_range(row)
+    organizer = (row.get("organization") or "").strip()
     hashtag = hashtag.strip().lstrip("#")
 
-    def assemble(name: str) -> str:
-        sections: list[list[str]] = [[header]]
+    def assemble(name: str, organizer_name: str = "") -> str:
+        lines: list[str] = []
         if name:
-            sections.append([_format_event_name_for_post(name)])
-        if event_url:
-            sections.append(["詳しくはこちら↓", event_url])
-        if hashtag:
-            sections.append([f"#{hashtag}"])
-        return "\n\n".join("\n".join(section) for section in sections)
+            lines.append(_format_event_name_for_post(name))
+        if schedule:
+            lines.append(schedule)
+        if organizer_name:
+            lines.append(f"主催：{organizer_name}")
+        return _assemble_post(header, lines, event_url, hashtag)
 
     text = assemble(event_name)
     if count_tweet_length(text) <= MAX_TWEET_LENGTH:
+        if organizer:
+            with_organizer = assemble(event_name, organizer)
+            if count_tweet_length(with_organizer) <= MAX_TWEET_LENGTH:
+                return with_organizer
         return text
 
-    # event_name が長すぎる場合は他の固定要素ぶんを確保して切り詰める
-    fixed_length = count_tweet_length(assemble(""))
-    # 『』ぶん 2 文字 + 空行ぶん 2 文字を確保
-    remaining = MAX_TWEET_LENGTH - fixed_length - 4
+    fixed_text = assemble("")
+    separator_length = 1 if schedule else 2
+    remaining = MAX_TWEET_LENGTH - _fixed_post_length(fixed_text) - separator_length - count_tweet_length("『』")
     if event_name and remaining > 0:
         truncated = truncate_text(event_name, remaining)
         text = assemble(truncated)
         if count_tweet_length(text) <= MAX_TWEET_LENGTH:
             return text
 
-    fixed_lines = [header]
-    if hashtag:
-        fixed_lines.append(f"#{hashtag}")
-    return "\n".join(fixed_lines)
+    return fixed_text
+
+
+def _group_summary_rows(rows: list[dict[str, str]]) -> list[list[dict[str, str]]]:
+    groups: list[tuple[tuple[str, str], set[str], list[dict[str, str]]]] = []
+    for row in rows:
+        event = normalize_flyer_event(row)
+        identity = flyer_event_key(event)[:2] if event else ("", "")
+        images = set(split_image_urls(row.get("flyer_image_urls"))) if event else set()
+        for key, common_images, group in groups:
+            if key == identity and common_images & images:
+                # 日程を追加しても、グループ全体で共通するチラシを必須にする。
+                common_images.intersection_update(images)
+                group.append(row)
+                break
+        else:
+            groups.append((identity, images, [row]))
+    return [group for _, _, group in groups]
 
 
 def build_summary_post_text(rows: list[dict[str, str]], hashtag: str, header_label: str, site_url: str) -> str:
@@ -307,40 +354,48 @@ def build_summary_post_text(rows: list[dict[str, str]], hashtag: str, header_lab
     header = (header_label or DEFAULT_HEADER).strip() or DEFAULT_HEADER
     hashtag = hashtag.strip().lstrip("#")
     batch_url = build_schedule_batch_url(site_url, rows)
-    url_section = ["詳しくはこちら↓", batch_url] if batch_url else []
-    names = [
-        (row.get("event_name") or row.get("organization") or "名称未設定").strip()
-        for row in rows
-    ]
-    names = [f"・{name}" for name in names if name]
+    groups = _group_summary_rows(rows)
+    count_unit = "日程" if any(len(group) > 1 for group in groups) else "件"
+    heading = f"{header}（{len(rows)}{count_unit}）"
 
-    def assemble(name_lines: list[str]) -> str:
-        sections: list[list[str]] = [[header], [f"今回追加された公演（{len(rows)}件）"]]
-        if name_lines:
-            sections.append(name_lines)
-        if url_section:
-            sections.append(url_section)
-        if hashtag:
-            sections.append([f"#{hashtag}"])
-        return "\n\n".join("\n".join(section) for section in sections)
+    def assemble(lines: list[str], *, include_hashtag: bool = True) -> str:
+        return _assemble_post(heading, lines, batch_url, hashtag if include_hashtag else "")
 
-    included_names: list[str] = []
-    for name in names:
-        candidate = assemble([*included_names, name])
-        if count_tweet_length(candidate) > MAX_TWEET_LENGTH:
+    _fixed_post_length(assemble([]))
+    names: list[str] = []
+    organizers: list[str] = []
+    for group in groups:
+        first = group[0]
+        title = (first.get("event_name") or "").strip()
+        name = title or (first.get("organization") or "").strip() or "名称未設定"
+        if len(group) > 1:
+            dates = "／".join(build_date_range(row) for row in group)
+            name = f"{name}（{dates}）"
+        name_line = f"・{name}"
+        if count_tweet_length(assemble([*names, name_line])) > MAX_TWEET_LENGTH:
             break
-        included_names.append(name)
+        names.append(name_line)
+        group_organizers = {(row.get("organization") or "").strip() for row in group}
+        organizers.append(next(iter(group_organizers)) if title and len(group_organizers) == 1 else "")
 
-    text = assemble(included_names)
-    if count_tweet_length(text) <= MAX_TWEET_LENGTH:
-        return text
+    include_hashtag = True
+    if len(names) < len(groups):
+        while names and count_tweet_length(assemble([*names, "・ほか"])) > MAX_TWEET_LENGTH:
+            names.pop()
+            organizers.pop()
+        if count_tweet_length(assemble([*names, "・ほか"])) > MAX_TWEET_LENGTH and hashtag:
+            include_hashtag = False
+        if count_tweet_length(assemble([*names, "・ほか"], include_hashtag=include_hashtag)) > MAX_TWEET_LENGTH:
+            raise RuntimeError("省略した公演を示す「ほか」を投稿文に追加できません。見出しを短くしてください。")
+        names.append("・ほか")
 
-    sections = [[header], [f"今回追加された公演（{len(rows)}件）"]]
-    if url_section:
-        sections.append(url_section)
-    if hashtag:
-        sections.append([f"#{hashtag}"])
-    return "\n\n".join("\n".join(section) for section in sections)
+    for index, organizer in enumerate(organizers):
+        if organizer:
+            candidate = names.copy()
+            candidate[index] += f"\n　主催：{organizer}"
+            if count_tweet_length(assemble(candidate, include_hashtag=include_hashtag)) <= MAX_TWEET_LENGTH:
+                names = candidate
+    return assemble(names, include_hashtag=include_hashtag)
 
 
 def sort_key(row: dict[str, str]) -> tuple[date, str, str]:
@@ -525,8 +580,9 @@ def run_dry(candidates: list[dict[str, str]], hashtag: str, header_label: str, s
     if not candidates:
         print("dry-run: 投稿対象の新規公演はありません")
         return 0
+    text = build_summary_post_text(candidates, hashtag, header_label, site_url)
     print(f"dry-run summary post: {len(candidates)} events")
-    print(build_summary_post_text(candidates, hashtag, header_label, site_url))
+    print(text)
     print(f"dry-run candidates: {len(candidates)}")
     return 0
 
@@ -571,18 +627,16 @@ def main() -> int:
     candidates = select_candidate_rows(event_rows, posted_ids, args.limit)
     site_url = resolve_public_site_url(args.site_url)
 
-    if args.dry_run:
-        return run_dry(candidates, args.hashtag, args.header, site_url)
-
-    if not candidates:
-        print("投稿対象の新規公演はありません")
-        return 0
-
-    if has_posted_on_jst_date(posted_rows, datetime.now(JST).date()):
-        print(f"本日（日本時間）は投稿済みのため、{len(candidates)} 件は翌日以降のまとめ投稿に回します")
-        return 0
-
     try:
+        if args.dry_run:
+            return run_dry(candidates, args.hashtag, args.header, site_url)
+        if not candidates:
+            print("投稿対象の新規公演はありません")
+            return 0
+        if has_posted_on_jst_date(posted_rows, datetime.now(JST).date()):
+            print(f"本日（日本時間）は投稿済みのため、{len(candidates)} 件は翌日以降のまとめ投稿に回します")
+            return 0
+
         posted_count, duplicate_count = post_candidates(
             candidates,
             args.hashtag,

@@ -81,7 +81,7 @@ X の本文は表記ゆれが多く、同じ公演が別イベントとして重
 
 - `structured_events.*` は生の抽出結果です
 - `structured_events_filtered.*` はノイズ除去後の結果です
-- `jokya_official` の「新しい公演が追加されました」「詳しくはこちら」形式のサイト更新通知は、公演情報として扱わず、LLM抽出・累積filtered・schedule・X投稿の対象から除外します。既存の累積データへ反映する場合は `src/run_pipeline.py --rebuild-only` を使います
+- `jokya_official` の「公演情報を追加しました」（旧「新しい公演が追加されました」）と「詳しくはこちら」を含むサイト更新通知は、公演情報として扱わず、LLM抽出・累積filtered・schedule・X投稿の対象から除外します。既存の累積データへ反映する場合は `src/run_pipeline.py --rebuild-only` を使います
 - JSONL は通常運用では保存せず、必要な時だけ `--debug-outputs` を付けて保存します
 - 既定では tweet の添付画像 URL があれば Azure OpenAI に画像入力として渡します。コストや入力サイズを抑えたい場合は `--no-images` を使ってください
 - `organization` は `data/output/organization_master.csv` の `official_x` と正規名に基づいて補正されます
@@ -209,8 +209,10 @@ tracked な `config/` や `docs/` を汚さずにローカル確認したい場�
 補足:
 
 - 投稿対象は `data/output/event_cumulative.csv` のうち、投稿済み記録 `data/output/posted_events.csv` に存在しない upcoming 公演です。同じ実行で複数件ある場合は、公演名の一覧と `events` URL をまとめた1件の投稿にします。日本時間で同じ日にすでに投稿済みの場合は、手動実行（live）でも投稿せず、未投稿の公演は翌日以降のまとめ投稿に回します。そのためX投稿は1日最大1件です
+- 公演名・会場が一致し、共通の根拠チラシがある複数日程は、まとめ投稿の本文で公演名を1回だけ書き、日程を併記します。リンク先や投稿済み記録では日程ごとの `event_id` を維持します
 - X 投稿候補は schedule 掲載候補と同じ基準を使います。共通ゲートに加えて、劇場除外と演劇シグナル判定も通ったものだけを投稿します
-- 1件だけの場合の投稿文面は、公演名と個別の `event` URL で公開中の schedule ページへ誘導する形式です
+- 1件だけの場合は公演名・日程と個別の `event` URL を記載します。確認済みの主催名は、単独・まとめ投稿ともに収まる場合だけ追記し、複数日程で主催名が一致しない場合は省きます
+- 投稿文は X の通常投稿の上限（加重280文字、日本語は原則2、URLは23）に収めます。公演名・日程・リンクを主催名より優先し、公演名を載せきれない場合は「ほか」を付けます。全公演の詳細はリンク先で確認できます
 - ハッシュタグは通常の投稿では付けません。必要な場合だけ `--hashtag` または `--post-hashtag` で明示的に指定できます
 - 通常の dry-run では投稿済み記録を書き換えません
 - 実投稿する場合は `--dry-run` を外し、`src/post_new_events_to_x.py` か `src/run_pipeline.py --post-new-events` を使います
